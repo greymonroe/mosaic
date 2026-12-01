@@ -221,6 +221,26 @@ def cite_version(text: str, version: str, date: str) -> str:
     return re.sub(r'(?m)^date-released: .*$', f'date-released: "{date}"', text)
 
 
+# The README's How to cite (the APA line and the BibTeX block) follows each release too, so the
+# reference people copy from the README names the version the download button gives
+README = "README.md"
+
+
+def readme_cite_version(text: str, version: str, date: str) -> str:
+    """The README's citation set to this release: the APA line's year and version
+    ("Davis, M. (2026). *app* (Version 0.2.0)") and, in a ```bibtex block, its version, year and
+    month. Anything else in the README, other versions it mentions included, stays as it is."""
+    year, month = date[:4], str(int(date[5:7]))
+    text = re.sub(r"\(\d{4}\)\. \*%s\* \(Version [^)\s]+\)" % re.escape(APP),
+                  f"({year}). *{APP}* (Version {version})", text)
+
+    def bibtex(m):
+        block = re.sub(r"(?m)^(\s*version\s*=\s*\{)[^}]*(\},?)", lambda b: f"{b.group(1)}{version}{b.group(2)}", m.group(0))
+        block = re.sub(r"(?m)^(\s*year\s*=\s*\{)\d{4}(\},?)", lambda b: f"{b.group(1)}{year}{b.group(2)}", block)
+        return re.sub(r"(?m)^(\s*month\s*=\s*\{)\d{1,2}(\},?)", lambda b: f"{b.group(1)}{month}{b.group(2)}", block)
+    return re.sub(r"(?ms)^```bibtex\n.*?^```", bibtex, text)
+
+
 def zip_tree(src: str, version: str, out_zip: str) -> None:
     """A release ZIP from a folder (for the tests and CI), with that version in __init__.py."""
     top = f"{APP}-{version}"
@@ -239,6 +259,8 @@ def zip_tree(src: str, version: str, out_zip: str) -> None:
                     z.writestr(f"{top}/{rel}", text)
                 elif rel in citation_paths():
                     z.writestr(f"{top}/{rel}", cite_version(open(path, encoding="utf-8").read(), version, time.strftime("%Y-%m-%d")))
+                elif rel == README:
+                    z.writestr(f"{top}/{rel}", readme_cite_version(open(path, encoding="utf-8").read(), version, time.strftime("%Y-%m-%d")))
                 else:
                     z.write(path, f"{top}/{rel}")
 
@@ -355,6 +377,14 @@ def publish(args) -> None:
         text = open(path, encoding="utf-8").read()
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(cite_version(text, version, time.strftime("%Y-%m-%d")))
+    readme = os.path.join(ROOT, README)
+    if os.path.exists(readme):   # (its How to cite, when it has one: committed only if that changed it)
+        text = open(readme, encoding="utf-8").read()
+        new = readme_cite_version(text, version, time.strftime("%Y-%m-%d"))
+        if new != text:
+            with open(readme, "w", encoding="utf-8") as fh:
+                fh.write(new)
+            cites.append(README)
     message = f"Release {version}" + ("\n\n" + "\n".join(args.trailer) if args.trailer else "")
     run("git", "commit", "-q", "-m", message, "--", f"{PACKAGE}/__init__.py", *cites)
     tag = f"v{version}"
