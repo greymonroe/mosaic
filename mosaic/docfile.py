@@ -51,26 +51,38 @@ def with_extension(path: str) -> str:
     return path if has_extension(path) else path + EXTENSION
 
 
-def save(doc: dict, path: str, cache: AssetCache | None = None, prune: bool = True) -> list[str]:
-    """Write a document (atomically). Returns warnings about assets that couldn't be embedded."""
-    cache = cache or get_cache()
-    path = os.path.abspath(path)
-    doc_dir = os.path.dirname(path)
-    warnings: list[str] = []
+def prepared(doc: dict, path: str, prune: bool = True) -> dict:
+    """The document as save() writes it to `path` (a copy: the caller's is never changed): dated,
+    marked with this mosaic's version, without pictures nothing uses (prune), and each linked
+    file's place also relative to the document's folder. History's checkpoints are made from it
+    too (app/figurehistory.py), so they hold what the file does."""
+    doc_dir = os.path.dirname(os.path.abspath(path))
     doc = json.loads(json.dumps(doc))   # never mutate the caller's copy
     doc["meta"]["modified"] = time.time()
     doc["meta"]["saved_by"] = __version__   # a newer mosaic's document warns when opened in an older one
     if prune:
         keep = used_assets(doc)
         doc["assets"] = {k: v for k, v in doc.get("assets", {}).items() if k in keep}
-    files: dict[str, str] = {}
-    for asset in doc["assets"].values():
-        for kind, var in asset.get("variants", {}).items():
+    for asset in doc.get("assets", {}).values():
+        for var in asset.get("variants", {}).values():
             if var.get("src"):
                 try:
                     var["src_rel"] = os.path.relpath(var["src"], doc_dir)
                 except ValueError:      # different drive on Windows
                     var.pop("src_rel", None)
+    return doc
+
+
+def save(doc: dict, path: str, cache: AssetCache | None = None, prune: bool = True) -> list[str]:
+    """Write a document (atomically). Returns warnings about assets that couldn't be embedded."""
+    cache = cache or get_cache()
+    path = os.path.abspath(path)
+    doc_dir = os.path.dirname(path)
+    warnings: list[str] = []
+    doc = prepared(doc, path, prune)
+    files: dict[str, str] = {}
+    for asset in doc["assets"].values():
+        for kind, var in asset.get("variants", {}).items():
             name = f"assets/{var['sha256']}{KIND_EXT.get(kind, '.' + kind)}"
             src = cache.path(var["sha256"], kind)
             if not os.path.exists(src):
@@ -155,5 +167,5 @@ def is_document(path: str) -> bool:
         return DOC_NAME in z.namelist()
 
 
-__all__ = ["save", "load", "is_document", "EXTENSION", "LEGACY_EXTENSIONS", "EXTENSIONS", "has_extension", "extension_of",
+__all__ = ["save", "prepared", "load", "is_document", "EXTENSION", "LEGACY_EXTENSIONS", "EXTENSIONS", "has_extension", "extension_of",
            "strip_extension", "with_extension", "FORMAT_VERSION"]

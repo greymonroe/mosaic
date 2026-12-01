@@ -3923,6 +3923,141 @@ async function keepingChecks(app, out) {
   await rpc("discard_autosave", other);
 }
 
+// History (labapp's history.js; Settings ▸ History, File ▸ History…, File ▸ Save Checkpoint…): off,
+// it keeps nothing and its panel says so; Settings turns it on; saves keep checkpoints and Save
+// Checkpoint names one; in the panel, Restore puts an earlier one back (and saves it), a new
+// alternate version starts from another, the version switches back, and Open as Copy writes a
+// checkpoint out as a figure of its own. Browse Versions is History's while it's on. Off again at the end
+async function historyChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-history-${run}.mff`;
+  const askText = panels.askText, pathDialog = panels.pathDialog, native = app.info.native;
+  const answers = [];
+  panels.askText = async () => (answers.length ? answers.shift() : null);   // (the notes and names typed)
+  const box = (id, x) => store.update(`Box ${id}`, (doc) => doc.pages[0].items.push(gRectFor(id, x, 10, 30, 20)));
+  const fileItems = async () => (await rpc("open_document", path)).doc.pages[0].items.length;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const fileMenu = () => app.menuSpec().find((m) => m.title === "File").items.map((it) => it.title || it);
+  try {
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    // Off: the panel says so (offering to turn it on), and nothing is kept, not even History's folder
+    store.setDoc(await rpc("new_document"));
+    await app.run("history");
+    let dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history [data-act=on]"));
+    check(dlg?.classList.contains("history-dialog") && /History is off/.test(dlg.textContent) && dlg.querySelector("[data-act=on]")
+      && !(await app.historyCall("settings")).exists && fileMenu().includes("Browse Versions…") && fileMenu().includes("History…"),
+    "History off: File ▸ History… says so and offers to turn it on; nothing is kept; Browse Versions is there", dlg?.textContent);
+    closeAll();
+    // Settings ▸ History: every knob, off until its switch is ticked
+    await app.run("preferences");
+    dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-settings [data-key=enabled]"));
+    const master = dlg?.querySelector(".labapp-history-settings [data-key=enabled]");
+    const knobs = [...(dlg?.querySelectorAll(".labapp-history-settings [data-key]") || [])].map((c) => c.dataset.key);
+    check(master && !master.checked && dlg.querySelector(".labapp-history-settings fieldset")?.disabled
+      && ["on_save", "every_minutes", "keep_all_hours", "duplicates", "warn_gb", "thin_imported"].every((k) => knobs.includes(k)),
+    "Settings has a History section: off, with every knob greyed out until it's on", knobs.join());
+    master.checked = true;
+    master.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => app.historyOn() && !dlg.querySelector(".labapp-history-settings fieldset")?.disabled, 5000);
+    check(app.historyOn() && dlg.querySelector(".labapp-history-settings [data-key=enabled]")?.checked
+      && !fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === true,
+    "ticking Keep a history turns History on, and Browse Versions goes from the File menu and command search", fileMenu().join());
+    closeAll();
+    // (the copies mosaic kept before History, from the parts before, brought in first)
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+
+    // Saving keeps checkpoints; Save Checkpoint names one
+    store.setDoc(await rpc("new_document"));
+    box("hs1", 10);
+    const saved = await app.saveTo(path);
+    store.markSaved(saved.path);
+    const ident = store.doc.meta?.document_id;
+    check(ident && saved.document_id === ident && (await rpc("open_document", path)).doc.meta.document_id === ident,
+      "the first save gives the figure its id in History, in the file", JSON.stringify(saved));
+    answers.push("First draft");
+    await app.run("saveCheckpoint");
+    box("hs2", 50);
+    await app.save();
+    const list = async (version) => app.historyCall("list", { doc: ident, version });
+    let got = await list();
+    const twoId = got.entries[0]?.id, namedId = got.entries[1]?.id;
+    check(got.entries.length === 2 && got.entries[1].named && got.entries[1].note === "First draft" && got.entries[0].kind === "save"
+      && !store.dirty && await fileItems() === 2,
+    "Save Checkpoint names the figure as it is; the next save keeps another", JSON.stringify(got.entries.map((e) => [e.kind, e.note])));
+
+    // The panel: Restore the named checkpoint (it's put back and saved; what was there stays)
+    await app.run("history");
+    dlg = top();
+    const rows = () => [...(dlg?.querySelectorAll(".labapp-history-row") || [])];
+    await until(() => rows().length === 2);
+    const titles = rows().map((r) => r.querySelector(".labapp-history-title").textContent);
+    check(titles.join() === "Saved,First draft" && /History of selftest-history-/.test(dlg.querySelector("h2")?.textContent),
+      "File ▸ History… lists the figure's checkpoints, newest first, the named one by its note", titles.join());
+    rows()[1].click();
+    dlg.querySelector("[data-act=restore]").click();
+    await until(() => store.items().length === 1 && !store.dirty && rows().length >= 3, 8000);
+    got = await list();
+    const restored = got.entries.slice(0, 2).find((e) => e.kind === "restore");
+    check(store.items().length === 1 && !store.dirty && await fileItems() === 1 && restored && /First draft/.test(restored.note)
+      && got.entries.some((e) => e.id === twoId) && store.history.at(-1)?.label.startsWith("Put back the checkpoint"),
+    "Restore puts the checkpoint back in the editor as one undo step and saves it; what was there stays in History",
+    `${store.items().length} ${store.dirty} ${JSON.stringify(got.entries.map((e) => [e.kind, e.note]))}`);
+
+    // A new alternate version from the checkpoint with both boxes, then back to the first version
+    await until(() => rows().some((r) => r.dataset.id === twoId));
+    rows().find((r) => r.dataset.id === twoId)?.click();
+    answers.push("Two boxes");
+    dlg.querySelector("[data-act=newversion]").click();
+    await until(() => store.items().length === 2 && !store.dirty && [...dlg.querySelectorAll(".labapp-history-version option")]
+      .some((o) => o.selected && /Two boxes/.test(o.textContent)), 8000);
+    got = await list();
+    const alt = got.current;
+    check(alt !== "v1" && got.versions.find((v) => v.id === alt)?.name === "Two boxes" && store.items().length === 2 && await fileItems() === 2,
+      "a new alternate version starts from the chosen checkpoint, which is put in the editor and saved",
+      `${alt} ${JSON.stringify(got.versions.map((v) => v.name))} ${store.items().length}`);
+    const pick = dlg.querySelector(".labapp-history-version");
+    pick.value = "v1";
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => dlg.querySelector("[data-act=switch]"));
+    dlg.querySelector("[data-act=switch]")?.click();
+    await until(() => store.items().length === 1 && !store.dirty, 8000);
+    got = await list();
+    check(got.current === "v1" && store.items().length === 1 && await fileItems() === 1,
+      "switching back to the first version puts its newest checkpoint in the editor and saves it", `${got.current} ${store.items().length}`);
+
+    // Open as Copy: the checkpoint as a figure of its own, its history carried
+    await until(() => rows().some((r) => r.dataset.id === namedId));
+    rows().find((r) => r.dataset.id === namedId)?.click();
+    const copyPath = `${out}/selftest-history-copy-${run}.mff`;
+    app.info.native = false;   // (the Save dialog stood in for, in the app's window too)
+    panels.pathDialog = async () => copyPath;
+    dlg.querySelector("[data-act=copy]").click();
+    await until(() => store.path === copyPath, 8000);
+    const copyId = store.doc.meta?.document_id;
+    const copied = copyId ? await app.historyCall("list", { doc: copyId }) : { entries: [] };
+    check(store.path === copyPath && copyId && copyId !== ident && store.items().length === 1 && !document.querySelector("dialog[open]")
+      && copied.entries.some((e) => e.id === namedId),
+    "Open as Copy writes the checkpoint out as a figure with an id of its own, its history carried, and opens it",
+    `${store.path} ${copyId} ${JSON.stringify(copied.entries.map((e) => e.note || e.kind))}`);
+
+    // Off again: Save Checkpoint offers to turn it on (here: on), Browse Versions comes back when off
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    const offMenu = fileMenu().includes("Browse Versions…");
+    answers.push(null);   // (the note: cancelled)
+    await app.run("saveCheckpoint");
+    check(offMenu && app.historyOn(), "History off: Browse Versions is back, and Save Checkpoint offers to turn History on", `${offMenu}`);
+  } finally {
+    panels.askText = askText;
+    panels.pathDialog = pathDialog;
+    app.info.native = native;
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
 // A long job shows its progress: the Export window's settings greyed out and a bar at the top,
 // filling, with what it's on and (after a while) about how long is left; Keep working closes the
 // window and the bar carries on over the page; Stop stops it and says its files were removed. One
@@ -5469,6 +5604,7 @@ export async function run(app, params) {
     if (params.get("only") === "zoombox") { await zoomBoxChecks(app); throw ONLY; }
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
+    if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
     if (params.get("only") === "pagedrag") { await pageDragChecks(app); throw ONLY; }
     if (params.get("only") === "pageselect") { await pageSelectChecks(app); throw ONLY; }
     if (params.get("only") === "clickthrough") { await clickThroughChecks(app); throw ONLY; }
@@ -6775,6 +6911,7 @@ export async function run(app, params) {
     await zoomBoxChecks(app);
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
+    if (out) await historyChecks(app, out);
     await pageDragChecks(app);
     await pageSelectChecks(app);
     await clickThroughChecks(app);

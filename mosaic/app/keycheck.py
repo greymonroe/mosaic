@@ -29,7 +29,7 @@ SPECIAL = {"return": ("\r", 36, 0), "tab": ("\t", 48, 0), "escape": ("\x1b", 53,
 
 # The editor's commands that open a dialog: recorded, not run
 STUBBED = ["new", "open", "save", "saveAs", "insertPicture", "replacePicture", "export", "preflight",
-           "preferences"]
+           "preferences", "saveCheckpoint"]
 
 SETUP_JS = """(() => {
   const app = window.FA.app;
@@ -245,6 +245,10 @@ STEPS = [
     ("cmd+n", {"ran": ["new"]}), ("cmd+o", {"ran": ["open"]}), ("cmd+s", {"ran": ["save"]}),
     ("cmd+shift+s", {"ran": ["saveAs"]}), ("cmd+e", {"ran": ["export"]}),
     ("cmd+shift+e", {"ran": ["preflight"]}), ("cmd+,", {"ran": ["preferences"]}),
+    # History: File > History… and File > Save Checkpoint… (⌥⌘S: Option makes the key "ß", so it's matched by its place)
+    ("cmd+shift+h", {"ran": ["history"], "check": lambda b, s: s["dialog"], "what": "⌘⇧H opens History"}),
+    ("escape", {"check": lambda b, s: not s["dialog"], "what": "Escape closes it"}),
+    ("cmd+alt+s", {"ran": ["saveCheckpoint"]}),
     ("cmd+shift+n", {"ran": ["addPage"], "check": lambda b, s: s["pages"] == b["pages"] + 1}),
     ("cmd+z", {"ran": ["undo"], "check": lambda b, s: s["pages"] == b["pages"] - 1}),
     ("cmd+/", {"ran": ["commandSearch"], "check": lambda b, s: s["dialog"], "what": "⌘/ opens command search"}),

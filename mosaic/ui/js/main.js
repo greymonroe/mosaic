@@ -34,7 +34,7 @@ import { SAME, sameAs, sameCommand } from "./selectsame.js";
 import { barFrame, barPreview, drawnBar, drawnDirection, measuredText, niceLength, pageScale, pageToSource, parseLength, pxPerPt, scaleText } from "./scalebar.js";
 import { ZOOM_ROUNDING, zoomShape } from "./zoom.js";
 import { dropLost, hiddenOf, liftedFrom, lostAfterUpdate, putBack } from "./liftedtext.js";
-import { followPValues, pStyle, stackLevels } from "./brackets.js";
+import { followPValues, pStyle, stackLevels, upgradeDoc } from "./brackets.js";
 import { colourHolders, swatchById } from "./swatches.js";
 import { PARA_FORMAT, RUN_FORMAT, applyTextStyle, applyToParagraph, formatOf, restyle, labelItems, setFormat } from "./textstyles.js";
 import { KEYS as LOOK, applyObjectStyle, formatOf as lookOf, restyle as restyleObjects } from "./objectstyles.js";
@@ -90,6 +90,7 @@ const app = {
     applyPrefs(this.prefs);
     store.emit("doc", {});
     this.syncMenus();
+    if (changed.includes("history") && this.macMenus) rpc("set_menus", this.menuSpec()).catch(() => {});   // (Browse Versions comes and goes)
   },
 
   // The Mac menu bar (macmenu.py makes it from this): File, Edit, View, Window and Help, with the
@@ -101,8 +102,10 @@ const app = {
     const tick = (title, action) => c(title, action, { check: checks[action] });
     return [
       { title: "File", items: [c("New", "new"), c("Open…", "open"), { title: "Open Recent", recent: true }, "-",
-        { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
-        c("Browse Versions…", "browseVersions"), "-",
+        { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
+        c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
+        // (History replaces Browse Versions while it's on: History.js, Settings ▸ History)
+        c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
         c("Export…", "export"), c("Check Before Export…", "preflight"), c("Figure Report…", "figureReport")] },
       { title: "Edit", items: [c("Undo", "undo"), c("Redo", "redo"), "-",
@@ -313,7 +316,7 @@ const app = {
     this.keeping = true;
     const version = store.version;
     try {
-      if (store.doc.meta?.autosave && store.path) await this.autoSaveFile(version);
+      if (store.doc.meta?.autosave && store.path && this.autoSaveHeld !== store.path) await this.autoSaveFile(version);
       else await rpc("autosave", store.doc, store.autosaveKey, store.path || null);
       this.keptVersion = version;
     } catch (err) {
@@ -328,7 +331,13 @@ const app = {
   async autoSaveFile(version) {
     const path = store.path;
     try {
-      await rpc("save_document", store.doc, path, true);
+      if (!(await this.saveTo(path, { auto: true }))) {
+        // (History's question about a copy made outside mosaic, cancelled: AutoSave waits for a save)
+        this.autoSaveHeld = path;
+        announce(`AutoSave waits until ${path.split(/[\\/]/).pop()} is saved (${this.commands.save.keys}); a recovery copy is kept meanwhile`);
+        await rpc("autosave", store.doc, store.autosaveKey, path);
+        return;
+      }
     } catch (err) {
       announce(`AutoSave couldn't save ${path.split(/[\\/]/).pop()} (${err.message || err}); a recovery copy is kept instead`);
       await rpc("autosave", store.doc, store.autosaveKey, path);
@@ -353,7 +362,8 @@ const app = {
     this.syncMenus();
     if (on) {
       await this.keepNow();
-      announce(`AutoSave on: ${docName()} is saved as you work, and earlier versions are kept (File ▸ Browse Versions…)`);
+      announce(`AutoSave on: ${docName()} is saved as you work, and earlier versions are kept `
+        + `(${this.historyOn() ? "a checkpoint every 10 minutes: File ▸ History…" : "File ▸ Browse Versions…"})`);
     } else {
       await this.save();
       announce("AutoSave off: save with ⌘S as before");
@@ -369,15 +379,137 @@ const app = {
       else path = await panels.pathDialog("Save as", suggested);
     }
     if (!path) return;
-    const res = await rpc("save_document", store.doc, path);
+    const res = await this.saveTo(path, { from: as ? store.path : null });
+    if (!res) return;   // (History's question about a copy, cancelled: nothing saved)
     store.markSaved(res.path);
+    this.autoSaveHeld = null;
     rpc("discard_autosave", store.autosaveKey).catch(() => {});
     announce(`Saved ${res.path.split(/[\\/]/).pop()}` + (res.warnings.length ? `, with ${res.warnings.length} warnings` : ""));
     if (res.warnings.length) panels.reportDialog("Saved, with warnings", res.warnings);
   },
+  // Save the figure to a file (save_document). With History on, the figure's id comes back (given
+  // at its first save, or a new one for Save As, `from` being the file it was), and a copy made
+  // outside mosaic may first ask which history it keeps (Settings ▸ History says whether to ask).
+  // The result, or null if that question was cancelled (nothing saved)
+  async saveTo(path, { auto = false, from = null } = {}) {
+    let res = await rpc("save_document", store.doc, path, auto, from);
+    if (res.ask) {
+      const choice = await panels.copyHistoryQuestion(res.path);
+      if (!choice) return null;
+      res = await rpc("save_document", store.doc, path, auto, from, choice);
+    }
+    if ("document_id" in res) {
+      const meta = store.doc.meta || (store.doc.meta = {});
+      if (res.document_id) meta.document_id = res.document_id;
+      else delete meta.document_id;
+    }
+    return res;
+  },
+
+  // History (labapp's history.js: File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History).
+  // The editor's side: its calls, a checkpoint put in the editor, a copy of one, Save Checkpoint
+  historyOn() { return !!this.prefs.history?.enabled; },
+  async historyCall(action, payload = {}) {
+    let got;
+    try {
+      got = await rpc("history", action, payload);
+    } catch (err) {
+      throw new Error(plainError(err));
+    }
+    if (action === "set_settings") await this.refreshPrefs();   // (History on or off: the menus follow)
+    return got;
+  },
+  // Before the History panel changes what's open: unsaved work kept as a checkpoint first
+  async historyBeforeChange() {
+    if (store.dirty) await rpc("history_unsaved", store.doc, store.path || null).catch(() => null);
+    return true;
+  },
+  // A checkpoint (restored, or another alternate version's newest) in the editor, as one undo
+  // step, then saved so the file is that checkpoint. AutoSave and the figure's id stay as they are
+  async historyLoad(entry) {
+    const ident = store.doc.meta?.document_id, autosave = store.doc.meta?.autosave;
+    const res = await rpc("history_load", ident, entry.id);
+    upgradeDoc(res.doc);   // (as a document opened is: a checkpoint can be from before a change of form)
+    const when = new Date(entry.t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const label = `Put back the checkpoint from ${when}`;
+    store.update(label, (doc) => {
+      for (const k of Object.keys(doc)) delete doc[k];
+      Object.assign(doc, finishEdits(res.doc));
+      doc.meta = { ...(doc.meta || {}) };
+      if (ident) doc.meta.document_id = ident;
+      else delete doc.meta.document_id;
+      if (autosave === undefined) delete doc.meta.autosave;
+      else doc.meta.autosave = autosave;
+    });
+    store.setPage(0);
+    canvas.fit();
+    if (store.path) await this.save();
+    announce(`${label}${store.path ? ", and saved" : ""}. Undo puts the figure back as it was`);
+  },
+  // History's Open as Copy: asks where, writes the checkpoint there as a figure of its own (its
+  // history starting with this one's, up to that checkpoint) and opens it. True when it did
+  async historyOpenCopy(entry) {
+    const d = new Date(entry.t * 1000), two = (n) => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
+    const suggested = `${stripDocExt(docName())} (${stamp})${docExtOf(store.path) || docExt()}`;
+    const dir = dirOf(store.path);
+    const path = this.info.native ? await rpc("save_dialog", suggested, dir)
+      : await panels.pathDialog("Open as copy: save the copy as", `${dir ? `${dir}/` : ""}${suggested}`);
+    if (!path) return false;
+    let res;
+    try {
+      res = await rpc("history_open_copy", store.doc.meta?.document_id, entry.id, path);
+    } catch (err) {
+      throw new Error(plainError(err));
+    }
+    for (const dlg of document.querySelectorAll("dialog[open]")) dlg.close();
+    await this.open(res.path, { reuse: false });
+    announce(`Opened ${res.path.split(/[\\/]/).pop()}, a copy of the checkpoint from ${d.toLocaleString()}`);
+    return true;
+  },
+  // File ▸ Save Checkpoint…: the figure as it is now kept in its History under a note (kept until
+  // deleted). Unsaved changes are saved first, so the checkpoint is the file. History off: offers
+  // to turn it on
+  async saveCheckpoint() {
+    if (!this.historyOn()) {
+      const ok = await panels.confirm("Turn On History?", "Checkpoints are kept by History, which is off. Turn it on? "
+        + "mosaic then keeps checkpoints of your figures on this computer: one each time you save, and one every 10 minutes "
+        + "while you edit, and brings in the earlier versions it kept. Settings ▸ History has every option.", "Turn On History");
+      if (!ok) return;
+      await this.historyCall("set_settings", { changes: { enabled: true } });
+    }
+    const note = await panels.askText("Save Checkpoint", "A note for this checkpoint, such as what it was for. "
+      + "A checkpoint with a note is kept until you delete it.", "", "Sent to the journal");
+    if (note === null) return;
+    if (!store.path || store.dirty) {
+      await this.save();
+      if (!store.path || store.dirty) return;
+    }
+    try {
+      const e = await rpc("history_keep", store.doc, store.path, note);
+      announce(e.note ? `Checkpoint “${e.note}” kept (File ▸ History…)` : "Checkpoint kept (File ▸ History…)");
+      return e;
+    } catch (err) {
+      panels.reportDialog("Couldn't save the checkpoint", [plainError(err)]);
+    }
+    return null;
+  },
+  // Once, for someone with earlier versions mosaic kept and History never set: an offer to turn
+  // it on (which brings them in). Not now keeps it off; Settings ▸ History switches it any time
+  async offerHistory() {
+    const got = await rpc("history_offer").catch(() => null);
+    if (!got?.offer) return;
+    rpc("history_offer", true).catch(() => {});   // (asked once, whatever the answer)
+    const ok = await panels.historyOffer(got.copies);
+    if (!ok) return;
+    await this.historyCall("set_settings", { changes: { enabled: true } }).catch(() => {});
+    announce("History is on: a checkpoint each time you save and every 10 minutes while you edit (File ▸ History…)");
+  },
+
   // Earlier versions of the file, and copies kept while editing (File > Browse Versions): one
   // put back replaces the figure as one undo step, the file changing only when it's saved
   async browseVersions() {
+    if (this.historyOn()) return panels.historyDialog();   // (History has replaced it)
     const got = await rpc("kept_copies", store.path || null, store.autosaveKey).catch(() => ({ versions: [], history: [] }));
     panels.versionsDialog(got, async (entry, label) => {
       const res = await rpc("read_kept", entry.path);
@@ -2633,6 +2765,7 @@ function base64Of(file) {
 
 const M = isMac ? "⌘" : "Ctrl+";
 const S = isMac ? "⇧" : "Shift+";
+const A = isMac ? "⌥" : "Alt+";
 const REPO = "https://github.com/matthewwdavis/mosaic";
 // The colour-vision previews, as View > Colour-Vision Preview lists them (canvas.COLOUR_VISION)
 const VISION = [["normal", "Normal Vision"], ["deuteranopia", "Red-Green: Deuteranopia"], ["protanopia", "Red-Green: Protanopia"],
@@ -2662,8 +2795,12 @@ app.commands = {
   save: cmd("Save", () => app.save(), `${M}S`, key("s"), "Save"),
   saveAs: cmd("Save as", () => app.save(true), `${M}${S}S`, key("s", { shift: true })),
   toggleAutoSave: cmd("AutoSave: save this figure into its file as you work", () => app.toggleAutoSave(), null, null, "AutoSave"),
-  browseVersions: cmd("Browse versions: earlier saved versions of this figure, and copies kept while editing",
-    () => app.browseVersions(), null, null, "Versions"),
+  browseVersions: { ...cmd("Browse versions: earlier saved versions of this figure, and copies kept while editing",
+    () => app.browseVersions(), null, null, "Versions"), hidden: () => app.historyOn() },   // (History replaces it while it's on)
+  history: cmd("History: this figure's checkpoints, to go back to one, name one or keep alternate versions",
+    () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
+  saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
+    `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
@@ -3010,6 +3147,8 @@ function pictureNote(report = []) {
 }
 // Where a drop lands: the Pages panel ({list, pageIndex: the page under the pointer, pageAt: the
 // gap nearest it}) or the page ({point, over: what's there})
+// An error's words for a person, without the engine's name for it ("HistoryError: ...")
+const plainError = (err) => String(err?.message || err).replace(/^[A-Za-z]*Error: /, "");
 // This window's document: its file's name, else its title
 const docName = () => (store.path ? store.path.split(/[\\/]/).pop() : store.doc?.meta?.title || "Untitled");
 function dropTarget(clientX, clientY) {
@@ -3259,6 +3398,8 @@ async function start() {
     if (saved.length) offerRecovery(saved);
     // The very first time mosaic runs: the sample figure, to try things on (Help has it afterwards)
     else if (app.info.first_run && !params.get("selftest")) await app.openSample(true).catch(() => {});
+    // Once: History, for someone with earlier versions mosaic kept (never in the tests)
+    else if (!params.get("selftest") && !params.get("docshot")) app.offerHistory().catch(() => {});
   }
   canvas.fit();
   if (params.get("select")) store.select(params.get("select").split(","));   // e.g. for screenshots

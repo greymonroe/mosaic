@@ -83,7 +83,9 @@ extension (.mff new; a .mosaic or .figasm opening, saving and renaming under its
 offering .mff, each dropped), `--only pageselect`
 several pages selected in the Pages list (and copied, dragged, dropped, exported), `--only
 keeping` recovery copies, AutoSave, Browse Versions and recovering as the document (about 25 s
-of waiting for autosave's 10 s pauses), `--only progress` the progress bars of export (in the
+of waiting for autosave's 10 s pauses), `--only history` History (Settings ▸ History, Save
+Checkpoint, and in File ▸ History…: restore, a new alternate version, switching back, Open as
+Copy; `tests/test_history.py` has the engine side's glue), `--only progress` the progress bars of export (in the
 window, carried over the page, Stop) and Refresh all pictures, with the engine stood in for
 (headless Chrome's clock stands still while a request is out, so a page can't watch a job there;
 in the app's window it also watches a real export's own progress), `--only

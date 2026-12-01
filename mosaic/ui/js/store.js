@@ -145,7 +145,14 @@ export const store = {
   },
   restore(snap) {
     const s = JSON.parse(snap);
+    // (the figure's id in History belongs to its file, not to an undo step: Undo after Save As
+    // mustn't give the new file the old one's id back)
+    const ident = this.doc?.meta?.document_id;
     this.doc = s.doc;
+    if (this.doc.meta) {
+      if (ident) this.doc.meta.document_id = ident;
+      else delete this.doc.meta.document_id;
+    }
     this.pageIndex = Math.min(s.pageIndex, this.doc.pages.length - 1);
     this.fixScope();
     this.selection = s.selection.filter((id) => this.scopeItems().some((it) => it.id === id));

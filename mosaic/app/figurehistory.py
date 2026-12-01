@@ -1,0 +1,155 @@
+"""History for mosaic's figures: what the shared History (_labapp/history.py, historyservice.py)
+needs from mosaic. The person turns it on in Settings ▸ History (off until then).
+
+- **The figure's id** is meta.document_id in its document.json (model.py), given when the figure is
+  first saved with History on (HistoryService.prepare_save) and kept from then on. With History off
+  a figure saves exactly as before: nothing is added, and an id it has stays as it is. That way a
+  figure saved before History, whose earlier versions History brought in by its file's path
+  (historyimport.import_mosaic), carries no id of its own yet and takes up that history's id the
+  next time it's saved.
+- **A checkpoint** holds document.json and assets/<sha256><ext>, as the shared layout has it (so a
+  checkpoint made now and one brought in from mosaic's earlier versions keep a picture once). The
+  document is the one the file holds (docfile.prepared: unused pictures left out, linked files'
+  places relative to the file), less what changes with every save (meta.modified, meta.saved_by),
+  so saving an unchanged figure doesn't make another checkpoint. Pictures are handed over as the
+  cache's own files (the store remembers what it has read from a file), never read into memory.
+- **The service**: one HistoryService for the app, its store in <settings folder>/history
+  (MOSAIC_HOME's in the tests), its settings in the preferences' "history", its notes in mosaic's
+  log, and the import of what mosaic kept before History (versions/, autosave/history/).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import zipfile
+
+from .. import diagnostics, docfile
+from .._labapp import historyimport
+from .._labapp.history import json_bytes
+from .._labapp.historyservice import HistoryService
+from .._labapp.kept import same_path
+from ..assets import KIND_EXT, get_cache
+from ..fonts import config_dir
+
+DOC_ID = "document_id"           # the figure's id in History, in its document's meta
+AUTO_EVERY = 600                 # s: AutoSave's own saves keep a checkpoint at most this often
+EVERY_SAVE = ("modified", "saved_by")   # meta that changes each time the figure is saved
+_ASSET = re.compile(r"[0-9a-f]{64}\.[a-z0-9]{1,8}")
+_EXT_KIND = {ext: kind for kind, ext in KIND_EXT.items()}
+
+
+def root() -> str:
+    """Where History keeps its store: in mosaic's settings folder."""
+    return os.path.join(config_dir(), "history")
+
+
+def make_service(prefs_get, prefs_set) -> HistoryService:
+    """The app's History. prefs_get(): the preferences' "history" (or None: never set);
+    prefs_set(d): keep it."""
+    home = config_dir()
+    return HistoryService(root(), "mosaic", prefs_get, prefs_set, author=None, log=diagnostics.note,
+                          importer=lambda store, progress: historyimport.import_mosaic(store, home, progress))
+
+
+def doc_id(doc: dict | None) -> str | None:
+    got = ((doc or {}).get("meta") or {}).get(DOC_ID)
+    return got if isinstance(got, str) and got else None
+
+
+def set_id(doc: dict, ident: str | None) -> None:
+    """The figure's id set (None: taken out)."""
+    meta = doc.setdefault("meta", {})
+    if ident:
+        meta[DOC_ID] = ident
+    else:
+        meta.pop(DOC_ID, None)
+
+
+def id_at(path: str) -> str | None:
+    """The id of the figure in the file at `path` (None if it has none or can't be read)."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return doc_id(json.loads(z.read(docfile.DOC_NAME)))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return None
+
+
+def _document_bytes(doc: dict) -> bytes:
+    meta = doc.get("meta")
+    if isinstance(meta, dict):
+        for k in EVERY_SAVE:
+            meta.pop(k, None)
+    return json_bytes(doc, indent=1)
+
+
+def _pictures(doc: dict, cache, zipped: zipfile.ZipFile | None = None) -> dict:
+    """assets/<sha256><ext> for each placed file's copy: the cache's file, else (a file on disk)
+    the bytes the file holds; ones found nowhere are left out, as a save leaves them out."""
+    out: dict = {}
+    names = set(zipped.namelist()) if zipped is not None else set()
+    for asset in (doc.get("assets") or {}).values():
+        for kind, var in ((asset or {}).get("variants") or {}).items():
+            name = f"{var.get('sha256', '')}{KIND_EXT.get(kind, '.' + str(kind))}"
+            if not _ASSET.fullmatch(name):
+                continue
+            here = cache.path(var["sha256"], kind)
+            if os.path.isfile(here):
+                out["assets/" + name] = here
+            elif "assets/" + name in names:
+                out["assets/" + name] = zipped.read("assets/" + name)
+    return out
+
+
+def checkpoint_files(doc: dict, path: str, cache=None) -> dict:
+    """A checkpoint of the editor's figure, as saving it at `path` writes it."""
+    d = docfile.prepared(doc, path)
+    files = {"document.json": _document_bytes(d)}
+    files.update(_pictures(d, cache or get_cache()))
+    return files
+
+
+def file_files(path: str, cache=None) -> dict:
+    """A checkpoint of the figure in the file at `path` as it is (what a Finder copy holds, to
+    find the checkpoint it's a copy of)."""
+    with zipfile.ZipFile(path) as z:
+        d = json.loads(z.read(docfile.DOC_NAME))
+        files = {"document.json": _document_bytes(d)}
+        files.update(_pictures(d, cache or get_cache(), z))
+    return files
+
+
+def checkpoint_doc(store, ident: str, cid: str, cache=None) -> dict:
+    """A checkpoint's figure, its placed files put in the cache (only those it hasn't)."""
+    cache = cache or get_cache()
+    blobs = store.files(ident, cid)
+    doc = json.loads(store.repo.object_store[blobs["document.json"]].data)
+    if "mosaic" not in doc and "figassemble" in doc:
+        doc["mosaic"] = doc.pop("figassemble")   # (brought in from a copy saved while mosaic was called FigAssemble)
+    for name, blob in blobs.items():
+        base = name[len("assets/"):] if name.startswith("assets/") else ""
+        if not _ASSET.fullmatch(base):
+            continue
+        sha, ext = os.path.splitext(base)
+        kind = _EXT_KIND.get(ext)
+        if kind and not cache.has(sha, kind):
+            cache.put_bytes(store.repo.object_store[blob].data, kind)
+    return doc
+
+
+def kept_before() -> int:
+    """How many copies mosaic kept before History (earlier versions, copies kept while editing):
+    what turning History on brings in."""
+    n = 0
+    for top in (os.path.join(config_dir(), "versions"), os.path.join(config_dir(), "autosave", "history")):
+        if not os.path.isdir(top):
+            continue
+        for key in os.listdir(top):
+            folder = os.path.join(top, key)
+            if os.path.isdir(folder):
+                n += sum(1 for f in os.listdir(folder) if docfile.has_extension(f))
+    return n
+
+
+def same(a: str | None, b: str | None) -> bool:
+    return bool(a) and bool(b) and same_path(a) == same_path(b)

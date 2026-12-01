@@ -1,0 +1,12 @@
+/* History in mosaic's dialogs (File ▸ History…, Settings ▸ History): labapp's panel (history.css,
+   which takes mosaic's colours by itself), with mosaic's own buttons and fields, and room for it. */
+.dialog.history-dialog { width: min(50rem, 94vw); }
+.labapp-history button, .labapp-history-settings button {
+  border: 1px solid var(--line); background: var(--panel-2); border-radius: 0.35rem; padding: 0.2rem 0.55rem;
+  min-height: 1.8rem; cursor: pointer; }
+.labapp-history button:hover:not(:disabled), .labapp-history-settings button:hover:not(:disabled) { background: var(--hover); }
+.labapp-history button:disabled, .labapp-history-settings button:disabled { opacity: 0.5; cursor: default; }
+.labapp-history select, .labapp-history-settings select, .labapp-history-settings input[type=number] {
+  border: 1px solid var(--line); border-radius: 0.3rem; background: var(--panel-2); min-height: 1.6rem; padding: 0.1rem 0.3rem; }
+.labapp-history-row:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
+.history-settings .labapp-history-settings fieldset { border: none; margin: 0; }

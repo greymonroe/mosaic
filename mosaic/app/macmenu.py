@@ -41,9 +41,10 @@ def smoke(window) -> dict:
         lambda: titles() == [APP_NAME, "File", "Edit", "View", "Window", "Help"])
     results["macOS calls the app mosaic"] = on_main(
         lambda: str(AppKit.NSRunningApplication.currentApplication().localizedName())) == APP_NAME
-    cmd, shift = 1 << 20, 1 << 17
-    results["the menus show the shortcuts (Save ⌘S, Save As ⇧⌘S, Rulers ⌘R, Settings ⌘,)"] = (
+    cmd, shift, opt = 1 << 20, 1 << 17, 1 << 19
+    results["the menus show the shortcuts (Save ⌘S, Save As ⇧⌘S, Save Checkpoint ⌥⌘S, History ⇧⌘H, Rulers ⌘R, Settings ⌘,)"] = (
         shortcut(["File", "Save"]) == ("s", cmd) and shortcut(["File", "Save As…"]) == ("s", cmd | shift)
+        and shortcut(["File", "Save Checkpoint…"]) == ("s", cmd | opt) and shortcut(["File", "History…"]) == ("h", cmd | shift)
         and shortcut(["View", "Rulers"]) == ("r", cmd) and shortcut([APP_NAME, "Settings…"]) == (",", cmd))
     # (macOS adds Dictation and Emoji & Symbols to Edit, with hidden copies for other shortcuts)
     edit = on_main(lambda: [str(it.title()) for it in AppKit.NSApp.mainMenu().itemWithTitle_("Edit").submenu().itemArray()

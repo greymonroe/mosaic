@@ -3,6 +3,7 @@
 import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
+import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
 import { alignToField, button, colourVisionField, gapField, inspector, refreshGaps, journalGroups, journalOptions, numField, pagePreset, selectField, standardOptions,
   widestOf } from "./inspector.js";
 import { findItem, store } from "./store.js";
@@ -1375,6 +1376,116 @@ export const panels = {
       h("p", { class: "hint" }, "Putting one back replaces the figure here; Undo brings it back as it was, and the file only changes when it's saved.")));
   },
 
+  // History (labapp's web/history.js, the same panel as prose's) ------------------------------------
+
+  // File ▸ History…: the figure's checkpoints, newest first, to restore one, open one as a copy,
+  // name one, or keep alternate versions. The panel says when History is off (and turns it on)
+  historyDialog() {
+    const app = this.app, ident = store.doc?.meta?.document_id || null;
+    const name = store.path ? store.path.split(/[\\/]/).pop() : "";
+    let dlg = null;
+    const body = h("div", { class: "history-body" });
+    if (app.historyOn() && !ident) {
+      body.append(h("p", { class: "hint" }, store.path
+        ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
+        : "This figure hasn't been saved yet: its history starts when it's saved."));
+    } else {
+      const panel = historyPanel(document, {
+        appName: "mosaic", docId: ident, docName: name,
+        call: (action, payload) => app.historyCall(action, payload),
+        beforeChange: () => app.historyBeforeChange(),
+        load: (entry) => app.historyLoad(entry),
+        openCopy: (entry) => app.historyOpenCopy(entry),
+        confirm: (title, text) => this.confirm(title, text),
+        ask: (title, prompt, value, placeholder) => this.askText(title, prompt, value, placeholder),
+        message: (title, text) => this.message(title, text),
+        close: () => dlg?.close(),
+      });
+      body.append(panel.el);
+      this.historyView = panel;   // (the self-test's)
+    }
+    dlg = this.dialog(name ? `History of ${name}` : "History", body);
+    dlg.classList.add("history-dialog");
+    return dlg;
+  },
+  // Settings ▸ History: every knob (labapp's historySettings)
+  historyFieldset() {
+    const app = this.app;
+    const got = historySettings(document, {
+      appName: "mosaic",
+      call: (action, payload) => app.historyCall(action, payload),
+      confirm: (title, text) => this.confirm(title, text),
+      message: (title, text) => this.message(title, text),
+    });
+    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el);
+  },
+  // A copy of a figure made outside mosaic (a Finder duplicate), saved for the first time while
+  // Settings ▸ History says to ask: which history it keeps. "own", "share", "empty", or null (cancel)
+  copyHistoryQuestion(path) {
+    if (this.app.autoConfirm) return Promise.resolve("own");
+    return new Promise((resolve) => {
+      let answer = null;
+      const choice = (value, text, cls = "") => {
+        const b = h("button", { type: "button", class: `btn ${cls}`.trim() }, text);
+        b.addEventListener("click", () => { answer = value; dlg.close(); });
+        return b;
+      };
+      const name = path.split(/[\\/]/).pop();
+      const dlg = this.dialog("A copy of another figure", h("div", {},
+        h("p", {}, `${name} is a copy of another figure, made outside mosaic (in the Finder, say). Which history should it keep?`),
+        h("ul", { class: "plain" },
+          h("li", {}, h("b", {}, "Its own, from the original's: "), "it starts with the original's checkpoints, and its new ones are its own"),
+          h("li", {}, h("b", {}, "Share the original's: "), "both files' checkpoints go into one history"),
+          h("li", {}, h("b", {}, "Its own, empty: "), "it starts with this save")),
+        h("p", { class: "hint" }, "Settings ▸ History says what to do without asking.")),
+      [choice("empty", "Its Own, Empty"), choice("share", "Share the Original's"), choice("own", "Its Own, from the Original's", "primary")]);
+      dlg.addEventListener("close", () => resolve(answer));
+    });
+  },
+  // The one-time offer to turn History on (app.offerHistory): true to turn it on
+  historyOffer(copies) {
+    return new Promise((resolve) => {
+      let yes = false;
+      const ok = h("button", { type: "button", class: "btn primary" }, "Turn On History");
+      const dlg = this.dialog("Keep a history of your figures?", h("div", {},
+        h("p", {}, "mosaic can now keep a history of each figure, on this computer: a checkpoint each time you save, and one "
+          + "every 10 minutes while you edit. You can go back to any checkpoint, name the ones that matter and keep "
+          + "alternate versions (File ▸ History…)."),
+        h("p", {}, `The ${copies} earlier version${copies === 1 ? "" : "s"} mosaic kept of your figures ${copies === 1 ? "is" : "are"} `
+          + "brought in, with their dates; the copies themselves stay where they are."),
+        h("p", { class: "hint" }, "Settings ▸ History has every option, and turns it off again.")), [ok], "Not Now");
+      ok.addEventListener("click", () => { yes = true; dlg.close(); });
+      dlg.addEventListener("close", () => resolve(yes));
+    });
+  },
+  // A line of text asked for: the text (empty allowed), or null if cancelled
+  askText(title, labelText, value = "", placeholder = "") {
+    return new Promise((resolve) => {
+      const id = `ask-${Date.now()}`;
+      const input = h("input", { type: "text", id, value: value || "", placeholder: placeholder || "", style: { width: "100%" } });
+      const ok = h("button", { type: "button", class: "btn primary" }, "OK");
+      const dlg = this.dialog(title, h("div", {}, h("label", { for: id }, labelText), input), [ok]);
+      let answered = false;
+      ok.addEventListener("click", () => { answered = true; resolve(input.value); dlg.close(); });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok.click(); } });
+      dlg.addEventListener("close", () => { if (!answered) resolve(null); });
+      input.focus();
+      input.select();
+    });
+  },
+  // Something to tell the person, in a dialog; resolves when it's closed (the self-test: at once, noted)
+  message(title, text) {
+    if (this.app.autoConfirm) {
+      this.lastMessage = `${title}: ${text}`;
+      announce(text);
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const dlg = this.dialog(title, h("p", {}, text));
+      dlg.addEventListener("close", () => resolve());
+    });
+  },
+
   // Dialogs ------------------------------------------------------------------------------
 
   dialog(title, body, actions = [], closeLabel = null) {
@@ -1755,6 +1866,7 @@ export const panels = {
         h("p", { class: "hint" }, "The finer lines appear once you zoom in far enough to see them apart. "
           + "Things snap only to lines you can see.")),
       this.recoveryFieldset(),
+      this.historyFieldset(),
       updates.settingsFieldset(),
       h("fieldset", {}, h("legend", {}, "New documents"),
         selectField("Page size", JSON.stringify(p.new_page || { standard: "A4" }), this.newPageOptions(),
@@ -2183,7 +2295,7 @@ export const panels = {
   // Command search (⌘/): type a few letters to find any command, then Enter runs it
   commandSearch() {
     if (document.querySelector("dialog.command-search")) return;
-    const cmds = Object.entries(this.app.commands).filter(([name]) => name !== "commandSearch");
+    const cmds = Object.entries(this.app.commands).filter(([name, c]) => name !== "commandSearch" && !c.hidden?.());
     // A plain text box: in a search box, Escape clears the text instead of closing the dialog
     const input = h("input", { type: "text", class: "cs-input", role: "combobox", "aria-expanded": "true", "aria-controls": "cs-list",
       "aria-autocomplete": "list", "aria-label": "Search commands", placeholder: "Type to find a command…", autocomplete: "off" });

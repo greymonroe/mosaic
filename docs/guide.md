@@ -1,7 +1,7 @@
 # mosaic user guide
 
 Everything mosaic does, by topic. New to it? Start with the [tutorial](tutorial.md).
-Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘** and **Shift** for **⇧**.
+Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** for **⇧** and **Alt** for **⌥**.
 
 - [The window](#the-window)
 - [Pages and page sizes](#pages-and-page-sizes)
@@ -22,6 +22,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘** and **Shift
 - [Rulers, guides, grid and snapping](#rulers-guides-grid-and-snapping)
 - [Checking and exporting](#checking-and-exporting)
 - [Saving, linked files and recovery](#saving-linked-files-and-recovery)
+- [History](#history)
 - [PowerPoint slides](#powerpoint-slides)
 - [Settings](#settings)
 - [Updates](#updates)
@@ -103,8 +104,9 @@ object, so you can see the object's own edges while you move and resize it.
 
 **The menu bar** (Mac): along the top of the screen, as for any Mac app.
 - **mosaic:** About mosaic, Settings… (⌘,), Hide, Quit.
-- **File:** New, Open…, Open Recent, Close, Save, Save As…, Export…, Check Before Export…, Figure
-  Report…. New and Open open a window of their own (see
+- **File:** New, Open…, Open Recent, Close, Save, Save As…, Save Checkpoint…, Rename…, AutoSave,
+  History… (Browse Versions… while [History](#history) is off), Refresh All Pictures, Export…, Check
+  Before Export…, Figure Report…. New and Open open a window of their own (see
   [Saving](#saving-linked-files-and-recovery)), and the menus work in the window in front.
 - **Edit:** Undo, Redo, Cut, Copy, Paste, Paste as Picture, Duplicate, Transform Again, Delete,
   Select All, Select Same, Copy Style, Paste Style. While you type in a box, they work on its
@@ -1439,12 +1441,63 @@ under one name. As with exporting, the window then closes and a note names the f
   switch away. It's the figure's own switch, saved with it, so it's on
   again next time. A figure never saved is saved first. Closing it saves without asking.
   Turning it off saves once more.
-- **Earlier versions:** each time a figure is saved over, the file as it was is kept first (its
-  last 10; with AutoSave, at most one every 10 minutes). **File ▸ Browse Versions…** lists them,
+- **Earlier versions** (while [History](#history) is off): each time a figure is saved over, the
+  file as it was is kept first (its last 10; with AutoSave, at most one every 10 minutes). **File ▸
+  Browse Versions…** lists them,
   with the copies kept while editing, and **Put back** replaces the figure with one: Undo brings
   it back as it was, and the file only changes when it's saved. Renaming the file keeps its
   versions. Versions and copies are kept in the `.mosaic` folder in your home folder, 2 GB at
-  most all together (the oldest go first).
+  most all together (the oldest go first). With History on, History keeps checkpoints instead.
+
+## History
+
+History keeps each figure's past on this computer, so you can go back to any point, name the
+ones that matter and keep alternate versions side by side. It's off until you turn it on in
+**Settings ▸ History** (or when **File ▸ Save Checkpoint…** asks). If mosaic has kept earlier
+versions of your figures, it offers once to turn it on.
+
+- **Checkpoints:** with History on, mosaic keeps a checkpoint of the figure each time you save it
+  (with AutoSave, at most one every 10 minutes) and every 10 minutes while you edit without
+  saving. Saving a figure that hasn't changed keeps none. Checkpoints are kept in the `.mosaic`
+  folder in your home folder, outside the figure's file: a `.mff` you send to someone holds the
+  figure only. A picture used by many checkpoints, or by several figures, is kept once.
+- **File ▸ History…** (⌘⇧H) lists the figure's checkpoints, newest first, under each day, with
+  the ones that have a name in bold. Choose one, then:
+  - **Restore** makes it the figure again and saves it. What was there stays in History (as the
+    checkpoint before), so you can restore that one to undo it; Undo (⌘Z) also puts the figure
+    back.
+  - **Open as Copy…** saves it as a new figure under a name you choose, and opens it. The copy's
+    history starts with this figure's, up to that checkpoint.
+  - **Name…** gives it a name (or changes or removes one). **Delete…** removes it (the newest
+    stays: it's the figure as it is).
+  - **While editing** shows or hides the checkpoints kept while you edited; **Named only** shows
+    just the named ones. The foot of the list says how much room the figure's history takes.
+- **File ▸ Save Checkpoint…** (⌥⌘S) keeps the figure as it is now under a note, such as "Sent to
+  the journal". Unsaved changes are saved first. A checkpoint with a name is kept until you
+  delete it.
+- **Alternate versions:** **New Alternate Version…** starts another version of the figure from the
+  chosen checkpoint (a layout for a talk, say), puts it in the window and saves it; the version
+  you were on stays as it was. The **Version** menu shows another version's checkpoints, and
+  **Switch to This Version** opens it. Each version keeps its own checkpoints. **Rename…** renames
+  a version and **Delete Version…** removes one you're not on (**Bring Back a Version…** brings it
+  back within 30 days).
+- **Thinning:** as checkpoints age, fewer are kept: all from the last hour, then one an hour for a
+  day, one a day for a month, one a week for a year, then one a month. Named checkpoints, and the
+  ones an alternate version or a copy started from, are always kept.
+- **Save As** gives the new file a history of its own that starts with the original's past. A copy
+  made outside mosaic (duplicated in the Finder, say) does the same the first time it's saved, or
+  as Settings ▸ History says: share the original's history, start empty, or ask each time.
+  Renaming the file (File ▸ Rename…) keeps its history.
+- **Turning History on** brings in the earlier versions and the copies kept while editing that
+  mosaic kept before, with their dates (they stay where they were too). While History is on,
+  those aren't kept any more and **Browse Versions…** gives way to **History…**. Turned off,
+  nothing new is kept and everything is as before; what History has kept stays.
+- **Settings ▸ History** has every option: a checkpoint each time you save; one while you edit
+  every 5, 10 or 30 minutes, or never; how many to keep as they age (or none past a year); whether
+  the versions brought in from before History thin out too (they're kept as they were unless you
+  tick it); copies made outside mosaic; a warning when all history together passes a size (2 GB;
+  0 never); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
+  the room nothing uses any more.
 
 ## PowerPoint slides
 
@@ -1548,6 +1601,8 @@ The gear button (⌘,):
 - **Rulers, grid, guides and the page edge:** what's shown, snapping, the page's edge over objects
   and dimming off the page, the grid's spacing and how many finer lines each square has.
 - **Unsaved work:** recovery copies kept from earlier sessions, with Delete all.
+- **History:** keep a history of your figures (off until you turn it on), and every option for
+  it (see [History](#history)).
 - **Updates:** whether new versions install by themselves, ask first or aren't looked for; test
   versions; going back a version (see [Updates](#updates)).
 - **New documents:** the page size each new document starts with (A4 unless you choose another):
@@ -1557,7 +1612,8 @@ The gear button (⌘,):
 <img src="images/themes.png" alt="The theme gallery in Settings" width="420">
 
 The version number is at the bottom. Settings are kept in a `.mosaic` folder in your home
-folder, along with recovery copies, downloaded updates and a cache of rendered previews.
+folder, along with recovery copies, History's checkpoints, downloaded updates and a cache of
+rendered previews.
 
 ## Updates
 
@@ -1609,6 +1665,7 @@ Press **?** in mosaic for this list.
 | New, Open, Save, Save as | ⌘N, ⌘O, ⌘S, ⌘⇧S | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Close the window | ⌘W | Alt+F4 |
 | Export, Check before export | ⌘E, ⌘⇧E | Ctrl+E, Ctrl+Shift+E |
+| History, Save checkpoint | ⌘⇧H, ⌥⌘S | Ctrl+Shift+H, Ctrl+Alt+S |
 | Undo, Redo | ⌘Z, ⌘⇧Z | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Cut, Copy, Paste, Duplicate | ⌘X, ⌘C, ⌘V, ⌘D | Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D |
 | Transform again (repeat the last move, resize or turn) | ⌘⇧D | Ctrl+Shift+D |
@@ -1706,7 +1763,8 @@ Rscript make_plots.R && mosaic build main_figures.mff -f pdf,png
 ```
 
 The document itself is left as it is; add `--save` to save it with the new plots too (the file
-as it was is kept under **File ▸ Browse Versions**). A plot whose file isn't found uses the copy
+as it was is kept under **File ▸ Browse Versions**, or with [History](#history) on, the save
+keeps a checkpoint). A plot whose file isn't found uses the copy
 stored in the document, with a warning. `--journal`, `--pages`, `-o` and the rest work as for
 `mosaic export`, and `--json` reports what changed.
 

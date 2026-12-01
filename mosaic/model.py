@@ -88,6 +88,10 @@ text_styles (on the document) [{id, name, font, size, bold, italic, underline, c
 text   {paragraphs: [{align: l|ctr|r, line_spacing {pct} | {pts}, space_before,
         space_after, end_size, runs: [{t, font, size, bold, italic, color, baseline,
         underline}]}], insets [l, t, r, b], wrap, anchor: t|ctr|b, autofit: none|shape}
+meta   {title, created, modified, saved_by, autosave, document_id, ...}: document_id is the
+        figure's id in History (app/figurehistory.py), given when it's first saved with History
+        on and kept by every save after; a copy saved under another name gets its own. An older
+        mosaic keeps it as it keeps any meta it doesn't know, so no new FORMAT_VERSION
 """
 from __future__ import annotations
 
