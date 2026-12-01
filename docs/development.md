@@ -113,7 +113,7 @@ the editor starts and that an edit switches on the close confirmation. On a Mac 
 every keyboard shortcut with real key events, through AppKit and pywebview as a key press goes
 (`mosaic/app/keycheck.py`), since the self-test's own key presses never leave the page;
 ⌘-clicks with real mouse events; and pastes text, a PDF, a copied file and a screenshot from the
-real clipboard (put back afterwards): `SMOKE keys: 96 of 96 passed`. A dialog open at the start
+real clipboard (put back afterwards): `SMOKE keys: 99 of 99 passed`. A dialog open at the start
 (such as the offer to recover unsaved work) is closed first, as Not now closes it. Then it hands the web view drags from PowerPoint (made up, since a
 hidden window can't be dragged onto) through the drag methods `mosaic/app/macdrag.py` wraps,
 and plays a slide drag to the `SlideWatch` that follows PowerPoint's real ones, with a scripted
