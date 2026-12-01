@@ -297,7 +297,16 @@ def test_windows_copy_promises_and_draws_on_paste(figure, cache, monkeypatch):
     assert w.get("shapes")[:2] == b"PK"
     assert w.get("svg").lstrip()[:5] in (b"<?xml", b"<svg ")
     assert w.get("text") == "Treated\nn = 12\nControl"
-    from PIL import ImageGrab
-    im = ImageGrab.grabclipboard()   # (CF_DIBV5 or PNG, as most programs read a picture)
-    assert im is not None and im.size[0] > 100
+    with Image.open(io.BytesIO(w.get("png"))) as im:
+        assert im.size[0] > 100 and round(im.info["dpi"][0]) == 600
+    # The bitmap older programs read: mosaic's CF_DIBV5, and the CF_DIB Windows makes from it. Read
+    # through ctypes, which lets go of Python's lock while Windows asks mosaic's clipboard window to
+    # draw it (Pillow's ImageGrab holds it, so in the same process the request times out)
+    w._open()
+    try:
+        v5, dib = w._bytes(w.CF_DIBV5), w._bytes(w.CF_DIB)
+    finally:
+        w.user32.CloseClipboard()
+    assert v5 and struct.unpack_from("<I", v5)[0] == 124 and struct.unpack_from("<i", v5, 4)[0] > 100
+    assert dib and struct.unpack_from("<i", dib, 4)[0] == struct.unpack_from("<i", v5, 4)[0]
     assert w.count() == n   # (drawing promised formats isn't a new copy)
