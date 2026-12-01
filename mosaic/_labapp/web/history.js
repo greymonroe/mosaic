@@ -91,7 +91,7 @@ export function historyPanel(doc = document, o) {
     if (!state.version) state.version = data.current;
     draw();
     if (data.importing?.running) setTimeout(() => { if (el.isConnected) refresh(); }, 1500);
-    room();
+    if (data.enabled || data.known) room();
   }
 
   async function room() {

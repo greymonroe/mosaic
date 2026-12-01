@@ -166,19 +166,22 @@ class Store:
         self._repo = None
         self._blobs: dict[tuple, bytes] = {}        # (path, size, mtime_ns, inode) -> blob id
         self._index: dict[str, tuple] = {}          # doc -> (refs it was made from, {cid: commit id})
+        self._busy = 0                              # checkpoints being added out of line (add_older)
 
     # Opening, locking ------------------------------------------------------------------------
 
     @property
     def repo(self):
         if self._repo is None:
-            from dulwich.repo import Repo
-            path = os.path.join(self.root, "store.git")
-            if os.path.isdir(os.path.join(path, "objects")):
-                self._repo = Repo(path)
-            else:
-                os.makedirs(self.root, exist_ok=True)
-                self._repo = Repo.init_bare(path, mkdir=True)
+            with self._guard:
+                if self._repo is None:
+                    from dulwich.repo import Repo
+                    path = os.path.join(self.root, "store.git")
+                    if os.path.isdir(os.path.join(path, "objects")):
+                        self._repo = Repo(path)
+                    else:
+                        os.makedirs(self.root, exist_ok=True)
+                        self._repo = Repo.init_bare(path, mkdir=True)
         return self._repo
 
     @contextmanager
@@ -451,7 +454,8 @@ class Store:
         (or `version`). kind: "save", "editing" (unsaved work, every few minutes), "named",
         "restore", "combine", "import". named: kept until deleted, under `note`. A first checkpoint
         makes the document's record. Unless skip_same is False, a checkpoint identical to the
-        newest one isn't made again (that one is returned, named now if this one was to be).
+        newest one isn't made again (that one is returned, named now if this one was to be and it had
+        no name; one with another name already stays as it is, and this one is made beside it).
         Returns its entry (see `entries`)."""
         t = time.time() if t is None else float(t)
         if cid is not None and not _CID_RE.fullmatch(cid):
@@ -469,10 +473,11 @@ class Store:
             tree = self._tree(files)
             if skip_same and head and not extra_parents:
                 last = self.repo.object_store[head]
-                if last.tree == tree:
-                    m = self._meta(last)
-                    if named and note:
-                        rec["labels"][m["id"]] = note
+                m = self._meta(last)
+                has = rec["labels"].get(m["id"])
+                if last.tree == tree and not (named and note and has and has != note):
+                    if named and note and not has:
+                        rec["labels"][m["id"]] = note   # (the newest, unnamed, takes the name)
                         self._save_record(rec)
                     return self._entry(m, rec, version)
             cid = cid or self._new_cid(doc, t)
@@ -508,6 +513,103 @@ class Store:
                 rec["path"], rec["name"] = os.path.abspath(path), name or os.path.basename(path)
             self._save_record(rec)
             return self._entry(meta, rec, version)
+
+    def add_older(self, doc: str, items, version: str | None = None, skip_same: bool = False) -> list[str]:
+        """Checkpoints from before (an import), put into the version's line by their times: under
+        checkpoints made since, between others where their times fall. `items`: dicts {"files",
+        "t", and as `checkpoint` takes them: "cid", "kind", "note", "named", "name", "path",
+        "words", "info"}, oldest first, read one at a time. They're stored without holding the
+        store (saves go on meanwhile) and joined into the line at the end. skip_same: one identical
+        to the one before it is left out. The checkpoint ids added."""
+        from dulwich.objects import Commit
+        made: list[tuple[float, bytes, dict]] = []
+        taken: set[str] = set()
+        with self._guard:
+            self._busy += 1
+        try:
+            have = set(self._cids(doc)) if self.record(doc) else set()
+            last_tree = None
+            for it in items:
+                t = float(it["t"])
+                cid = it.get("cid")
+                if cid is not None and not _CID_RE.fullmatch(cid):
+                    raise ValueError(f"not a checkpoint id: {cid!r}")
+                if cid in have or cid in taken:
+                    continue
+                tree = self._tree(it["files"])
+                if skip_same and tree == last_tree:
+                    continue
+                last_tree = tree
+                if cid is None:
+                    base = _dt.datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S-") + f"{int(round(t * 1000)) % 1000:03d}"
+                    cid, n = base, 1
+                    while cid in have or cid in taken:
+                        n += 1
+                        cid = f"{base}-{n}"
+                taken.add(cid)
+                meta = {"id": cid, "t": t, "kind": it.get("kind") or "save"}
+                if it.get("words") is not None:
+                    meta["words"] = it["words"]
+                if it.get("name") or it.get("path"):
+                    meta["name"] = it.get("name") or os.path.basename(it["path"])
+                if it.get("note"):
+                    meta["note"] = it["note"]
+                meta.update(it.get("info") or {})
+                title = it.get("note") or {"save": "Saved", "editing": "While editing"}.get(meta["kind"], "Saved")
+                made.append((t, self._commit(tree, [], meta, title), it))
+            if not made:
+                return []
+            with self._locked():
+                rec = self.record(doc)
+                if rec is None:
+                    last = made[-1][2]
+                    rec = self._new_record(doc, last.get("name") or (os.path.basename(last["path"]) if last.get("path") else None),
+                                           os.path.abspath(last["path"]) if last.get("path") else None, made[-1][0])
+                    self._save_record(rec)
+                version = version or rec.get("current") or MAIN
+                head = self._head(doc, version)
+                line = list(reversed(self._chain(head)))   # (oldest first)
+                for c in line:   # (one made meanwhile with the same id: it stays, the older one doesn't)
+                    taken.discard(self._meta(c)["id"])
+                new = [(t, sha) for t, sha, it in made if self._meta(self.repo.object_store[sha])["id"] in taken]
+                merged, i = [], 0
+                for c in line:
+                    ct = self._meta(c)["t"]
+                    while i < len(new) and new[i][0] <= ct:
+                        merged.append((self.repo.object_store[new[i][1]], False))
+                        i += 1
+                    merged.append((c, True))
+                merged += [(self.repo.object_store[sha], False) for _, sha in new[i:]]
+                prev = None
+                for c, existing in merged:
+                    parents = ([prev] if prev else []) + (list(c.parents[1:]) if existing else [])
+                    if list(c.parents) == parents:
+                        prev = c.id
+                        continue
+                    n = Commit()
+                    n.tree, n.author, n.committer = c.tree, c.author, c.committer
+                    n.author_time, n.commit_time = c.author_time, c.commit_time
+                    n.author_timezone, n.commit_timezone = c.author_timezone, c.commit_timezone
+                    n.encoding, n.message, n.parents = c.encoding, c.message, parents
+                    self.repo.object_store.add_object(n)
+                    prev = n.id
+                ref = self._vref(doc, version)
+                ok = self.repo.refs.add_if_new(ref, prev) if head is None else self.repo.refs.set_if_equals(ref, head, prev)
+                if not ok:
+                    raise HistoryError("The history changed meanwhile; try again.")
+                added = [self._meta(self.repo.object_store[sha])["id"] for _, sha in new]
+                for t, sha, it in made:
+                    cid = self._meta(self.repo.object_store[sha])["id"]
+                    if cid in taken and it.get("named") and it.get("note"):
+                        rec["labels"][cid] = it["note"]
+                if not rec.get("path") and made[-1][2].get("path"):
+                    rec["path"] = os.path.abspath(made[-1][2]["path"])
+                    rec["name"] = made[-1][2].get("name") or os.path.basename(rec["path"])
+                self._save_record(rec)
+                return added
+        finally:
+            with self._guard:
+                self._busy -= 1
 
     def _entry(self, meta: dict, rec: dict, version: str | None = None) -> dict:
         label = rec.get("labels", {}).get(meta["id"])
@@ -822,8 +924,8 @@ class Store:
     def fork(self, parent: str, new_doc: str | None = None, at: str | None = None, *, path: str | None = None,
              name: str | None = None, carry: bool = True, now: float | None = None) -> str:
         """A new document from another's checkpoint (its current version's newest by default),
-        whose history starts with the original's past up to there (carry False: nothing; its first
-        checkpoint starts it). Its id."""
+        whose history starts with the original's past up to there, names and all (carry False:
+        nothing; its first checkpoint starts it). Its id."""
         new_doc = new_doc or new_document_id()
         now = time.time() if now is None else now
         with self._locked():
@@ -839,6 +941,8 @@ class Store:
             rec["parent"] = {"doc": parent, "checkpoint": at}
             if carry and start:
                 self.repo.refs.add_if_new(self._vref(new_doc, MAIN), start)
+                carried = {self._meta(c)["id"] for c in self._all_commits([start]).values()}
+                rec["labels"] = {cid: note for cid, note in prec.get("labels", {}).items() if cid in carried}
                 prec.setdefault("started_from_here", [])
                 if at not in prec["started_from_here"]:
                     prec["started_from_here"].append(at)
@@ -964,6 +1068,8 @@ class Store:
         small loose objects go into one pack (figures stay as they are). {"removed", "packed"}."""
         now = time.time() if now is None else now
         with self._locked():
+            if self._busy:   # (older checkpoints on their way in: their objects aren't joined up yet)
+                return {"removed": 0, "packed": 0, "deferred": True}
             for d in self.documents():
                 rec = self.record(d["id"])
                 old = [e for e in rec.get("trash", []) if now - e.get("deleted", now) > TRASH_DAYS * DAY]

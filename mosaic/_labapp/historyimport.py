@@ -19,8 +19,8 @@ Imported, from each app's settings folder (read only: nothing there is changed o
   document never saved (no path) are left where they are.
 
 Running an import again brings in only what it hasn't yet (imports.json in the store's folder).
-A document whose history already has checkpoints of its own isn't imported into (they'd land
-after it in time order); the report says so.
+A document that already has checkpoints of its own (saved while the import was on its way, say)
+gets the earlier copies put in among them by their times (Store.add_older), never skipped.
 """
 from __future__ import annotations
 
@@ -116,34 +116,35 @@ def import_prose(store: Store, versions_root: str, progress=None) -> dict:
         if not os.path.isdir(folder) or not isinstance(index, list) or not index:
             continue
         mine = set(done.get(f"prose:{doc}", []))
-        if store.record(doc) and _own_checkpoints(store, doc, mine):
-            report["skipped"].append((doc, "has checkpoints of its own already"))
-            continue
-        added = 0
-        for e in sorted(index, key=lambda e: e.get("t") or 0):
-            vid = e.get("id")
-            if not vid or vid in mine:
-                continue
-            try:
-                with gzip.open(os.path.join(folder, vid + ".json.gz"), "rt", encoding="utf-8") as fh:
-                    parts = json.load(fh)
-            except (OSError, ValueError):
-                report["skipped"].append((f"{doc}/{vid}", "unreadable"))
-                continue
-            files = prose_files(parts, os.path.join(folder, "assets"))
-            report["missing_figures"] += len(set(parts.get("assets") or [])) - sum(1 for n in files if n.startswith("assets/"))
-            label = e.get("label")
-            store.checkpoint(doc, files, kind="save", t=float(e["t"]), cid=vid, name=e.get("name"),
-                             path=e.get("path"), words=e.get("words"), named=bool(label), note=label or None,
-                             skip_same=False, info={"imported": "prose versions"})
-            mine.add(vid)
-            added += 1
-            report["named"] += bool(label)
-            if progress:
-                progress(f"prose {doc[:8]}: {vid}")
+        tried: list[str] = []
+
+        def items(folder=folder, doc=doc, index=index, mine=mine, tried=tried):
+            for e in sorted(index, key=lambda e: e.get("t") or 0):
+                vid = e.get("id")
+                if not vid or vid in mine:
+                    continue
+                try:
+                    with gzip.open(os.path.join(folder, vid + ".json.gz"), "rt", encoding="utf-8") as fh:
+                        parts = json.load(fh)
+                except (OSError, ValueError):
+                    report["skipped"].append((f"{doc}/{vid}", "unreadable"))
+                    continue
+                files = prose_files(parts, os.path.join(folder, "assets"))
+                report["missing_figures"] += len(set(parts.get("assets") or [])) - sum(1 for n in files if n.startswith("assets/"))
+                label = e.get("label")
+                tried.append(vid)
+                if progress:
+                    progress(f"prose {doc[:8]}: {vid}")
+                yield {"files": files, "t": float(e["t"]), "cid": vid, "kind": "save", "name": e.get("name"),
+                       "path": e.get("path"), "words": e.get("words"), "named": bool(label), "note": label or None,
+                       "info": {"imported": "prose versions"}}
+        added = store.add_older(doc, items())
         if added:
             report["documents"] += 1
-            report["checkpoints"] += added
+            report["checkpoints"] += len(added)
+            report["named"] += sum(1 for cid in added if (store.record(doc) or {}).get("labels", {}).get(cid))
+        mine.update(tried)
+        if tried:
             done[f"prose:{doc}"] = sorted(mine)
             _mark(store, done)
     return report
@@ -188,33 +189,34 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
         doc = known["doc"] if known else (store.find_by_path(got["path"]) or new_document_id())
         mine = set((known or {}).get("copies", []))
         imported_cids = set((known or {}).get("cids", []))
-        if store.record(doc) and _own_checkpoints(store, doc, imported_cids):
-            report["skipped"].append((got["path"], "has checkpoints of its own already"))
-            continue
-        added = 0
-        for p, t, kind in sorted(got["copies"], key=lambda c: c[1]):
-            rel = os.path.relpath(p, config_dir)
-            if rel in mine:
-                continue
-            try:
-                files, missing = mosaic_files(p, assets)
-            except (OSError, ValueError, KeyError, zipfile.BadZipFile):
-                report["skipped"].append((rel, "unreadable"))
-                continue
-            report["missing_figures"] += len(missing)
-            e = store.checkpoint(doc, files, kind=kind, t=t, path=got["path"], skip_same=True,
-                                 info={"imported": "mosaic " + ("versions" if kind == "save" else "editing copies")})
-            mine.add(rel)
-            imported_cids.add(e["id"])
-            added += 1
-            if progress:
-                progress(f"mosaic {os.path.basename(got['path'])}: {os.path.basename(p)}")
+        tried: list[str] = []
+
+        def items(got=got, mine=mine, tried=tried):
+            for p, t, kind in sorted(got["copies"], key=lambda c: c[1]):
+                rel = os.path.relpath(p, config_dir)
+                if rel in mine:
+                    continue
+                try:
+                    files, missing = mosaic_files(p, assets)
+                except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+                    report["skipped"].append((rel, "unreadable"))
+                    continue
+                report["missing_figures"] += len(missing)
+                tried.append(rel)
+                if progress:
+                    progress(f"mosaic {os.path.basename(got['path'])}: {os.path.basename(p)}")
+                yield {"files": files, "t": t, "kind": kind, "path": got["path"],
+                       "info": {"imported": "mosaic " + ("versions" if kind == "save" else "editing copies")}}
+        added = store.add_older(doc, items(), skip_same=True)
+        imported_cids.update(added)
+        mine.update(tried)
         if added:
             rec = store.record(doc)
-            rec["adopt_path"] = got["path"]   # (mosaic's file doesn't carry the id yet)
-            store._save_record(rec)
+            if not _own_checkpoints(store, doc, imported_cids):
+                rec["adopt_path"] = got["path"]   # (mosaic's file doesn't carry the id yet)
+                store._save_record(rec)
             report["documents"] += 1
-            report["checkpoints"] += len({e["id"] for e in store.entries(doc)} & imported_cids)
+            report["checkpoints"] += len(added)
             report["paths"][doc] = got["path"]
         done[f"mosaic:{same}"] = {"doc": doc, "copies": sorted(mine), "cids": sorted(imported_cids)}
         _mark(store, done)

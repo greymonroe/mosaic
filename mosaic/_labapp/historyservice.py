@@ -16,6 +16,7 @@ An app makes one `HistoryService` and:
 
 Thinning (the person's rules) runs after each checkpoint and the store's upkeep at most once a day,
 both off the caller's thread. Nothing is written while History is off: not even the store's folder.
+The app calls `resume_import()` at its start, so an import the app stopped during goes on.
 
 The person's settings live in the app's own preferences, under "history" (`prefs_get`/`prefs_set`).
 Importing the app's earlier kept copies (historyimport.py) starts when History is first switched on
@@ -29,6 +30,7 @@ import time
 
 from . import history as _h
 from .history import HistoryError, Store
+from . import kept as _kept
 from .kept import same_path as _same
 
 UPKEEP_EVERY = 24 * 3600     # s between the store's upkeep (prune, pack)
@@ -105,12 +107,11 @@ class HistoryService:
 
     def prepare_save(self, doc: str | None, path: str, files_fn=None, id_at=None, choice: str | None = None) -> dict:
         """Which id the file about to be written at `path` should carry: {"doc", "changed", "ask",
-        "status"}. files_fn(): the document's checkpoint files (only asked for a Finder duplicate,
-        to start its history at the checkpoint it's a copy of)."""
-        if not self.enabled():
-            if doc:
-                return {"doc": doc, "changed": False, "ask": False, "status": "off"}
-            return {"doc": _h.new_document_id(), "changed": True, "ask": False, "status": "off"}
+        "status"}. With History off, the one it has (None for a document without one: an app need
+        not give ids then). files_fn(): the document's checkpoint files (only asked for a Finder
+        duplicate, to start its history at the checkpoint it's a copy of)."""
+        if not self.enabled():   # (a file saves as it always has: the id it has, or none)
+            return {"doc": doc, "changed": False, "ask": False, "status": "off"}
         rec = self.store.record(doc) if doc else None
         if doc and rec is None:
             return {"doc": doc, "changed": False, "ask": False, "status": "new"}
@@ -176,7 +177,7 @@ class HistoryService:
             gone = self.store.thin_out(doc, rules)
             if gone:
                 self.note(f"{gone} older checkpoints thinned out")
-            if time.time() - self._upkept > UPKEEP_EVERY:
+            if time.time() - self._upkept > UPKEEP_EVERY and not self.importing["running"]:
                 self._upkept = time.time()
                 got = self.store.prune()
                 self.note(f"upkeep: {got['removed']} unused objects removed, {got['packed']} packed")
@@ -207,6 +208,8 @@ class HistoryService:
         def run():
             try:
                 rep = self._importer(self.store, lambda step: self.importing.__setitem__("step", step))
+                os.makedirs(self.root, exist_ok=True)
+                _kept.write_json(os.path.join(self.root, "imported.json"), {"t": time.time(), "report": _plain(rep)}, indent=1)
                 self.importing.update(running=False, done=True, report=_plain(rep), step="")
                 self.note("earlier copies brought in: " + _summary(rep))
             except Exception as e:   # noqa: BLE001
@@ -214,6 +217,13 @@ class HistoryService:
                 self.note(f"bringing in earlier copies failed: {type(e).__name__}: {e}")
         threading.Thread(target=run, name="history-import", daemon=True).start()
         return True
+
+    def resume_import(self) -> bool:
+        """At the app's start: an import that didn't finish (the app stopped meanwhile) goes on."""
+        if not self.enabled() or self._importer is None or os.path.isfile(os.path.join(self.root, "imported.json")):
+            return False
+        self.note("bringing in earlier copies again: the last time didn't finish")
+        return self.start_import()
 
     # The panel's calls ---------------------------------------------------------------------------
 
@@ -236,6 +246,9 @@ class HistoryService:
                     "versions": s.versions(doc) if rec else [],
                     "deleted": s.deleted_versions(doc) if rec else [],
                     "current": (rec or {}).get("current"), "importing": dict(self.importing)}
+        if action in ("room", "clean_up") and not self.exists():   # (nothing kept: no store made for asking)
+            empty = {"bytes": 0, "documents": [], "too_big": False, "warn_gb": self.rules()["warn_gb"]}
+            return empty if action == "room" else {"thinned": 0, "freed": 0, "bytes": 0}
         if action == "room":
             room = s.room()
             names = {d["id"]: d for d in s.documents()}
