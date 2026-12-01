@@ -4035,10 +4035,12 @@ async function historyChecks(app, out) {
     app.info.native = false;   // (the Save dialog stood in for, in the app's window too)
     panels.pathDialog = async () => copyPath;
     dlg.querySelector("[data-act=copy]").click();
-    await until(() => store.path === copyPath, 8000);
+    // (the path as mosaic gives it back: on Windows with \ where copyPath, made here, has /)
+    const samePath = (a, b) => String(a || "").replace(/\\/g, "/").toLowerCase() === String(b || "").replace(/\\/g, "/").toLowerCase();
+    await until(() => samePath(store.path, copyPath), 8000);
     const copyId = store.doc.meta?.document_id;
     const copied = copyId ? await app.historyCall("list", { doc: copyId }) : { entries: [] };
-    check(store.path === copyPath && copyId && copyId !== ident && store.items().length === 1 && !document.querySelector("dialog[open]")
+    check(samePath(store.path, copyPath) && copyId && copyId !== ident && store.items().length === 1 && !document.querySelector("dialog[open]")
       && copied.entries.some((e) => e.id === namedId),
     "Open as Copy writes the checkpoint out as a figure with an id of its own, its history carried, and opens it",
     `${store.path} ${copyId} ${JSON.stringify(copied.entries.map((e) => e.note || e.kind))}`);
