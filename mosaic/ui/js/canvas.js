@@ -3347,18 +3347,21 @@ export function sizeFactor(items, axis, want, looks = false) {
 // Text sizes and line widths (lines', outlines', picture borders', brackets' and scale bars'),
 // with what goes with them (text boxes' margins and paragraph spacing, brackets' ticks and gaps,
 // scale bars' thickness and gaps), scaled by k: a group or several objects resized with Scale
-// text and lines on. (Symbols draw theirs scaled to their frame anyway: symbols.scaleContent)
+// text and lines on. (Symbols draw theirs scaled to their frame anyway: symbols.scaleContent.)
+// Each to a millionth of a point, so 0.125 pt doubled is 0.25 pt exactly, not 0.25000000000000006
+// (a drag's factor carries the pointer's rounding: 2.0000000000000004 in Windows' Chrome)
 export function scaleLooks(it, k) {
   if (it.type === "group") { it.items.forEach((c) => scaleLooks(c, k)); return; }
-  const times = (o, key) => { if (o && typeof o[key] === "number") o[key] *= k; };
-  for (const part of ["stroke", "outline", "border"]) if (it[part]?.width) it[part] = { ...it[part], width: it[part].width * k };
+  const by = (v) => Math.round(v * k * 1e6) / 1e6;
+  const times = (o, key) => { if (o && typeof o[key] === "number") o[key] = by(o[key]); };
+  for (const part of ["stroke", "outline", "border"]) if (it[part]?.width) it[part] = { ...it[part], width: by(it[part].width) };
   if (it.text) {
     for (const p of it.text.paragraphs || []) {
       for (const key of ["end_size", "space_before", "space_after"]) times(p, key);
-      if (p.line_spacing?.pts) p.line_spacing = { ...p.line_spacing, pts: p.line_spacing.pts * k };
+      if (p.line_spacing?.pts) p.line_spacing = { ...p.line_spacing, pts: by(p.line_spacing.pts) };
       for (const r of p.runs || []) times(r, "size");
     }
-    if (it.text.insets) it.text.insets = it.text.insets.map((v) => v * k);
+    if (it.text.insets) it.text.insets = it.text.insets.map(by);
   }
   if (it.type === "bracket") for (const key of ["size", "line_width", "tick", "gap"]) times(it, key);
   if (it.type === "scalebar") for (const key of ["size", "thickness", "gap"]) times(it, key);

@@ -2389,8 +2389,9 @@ async function groupResizeChecks(app) {
     "the group's Width and Height say text sizes and line widths now scale with it, its Scale text and lines box ticked",
     document.querySelector("#inspector .insp-strip .hint")?.textContent);
   await dragHandle("se", 100, 100);
-  check(same(fr("gzA"), [100, 100, 200, 100]) && it("gzT").text.paragraphs[0].runs[0].size === 12 && it("gzL").stroke.width === 2
-    && it("gzA").stroke.width === 2 && same(it("gzT").text.insets, [4, 2, 4, 2]),
+  // (a dragged factor carries the pointer's rounding: 2.0000000000000004 in Windows' Chrome)
+  check(same(fr("gzA"), [100, 100, 200, 100]) && near(it("gzT").text.paragraphs[0].runs[0].size, 12, 1e-6) && near(it("gzL").stroke.width, 2, 1e-6)
+    && near(it("gzA").stroke.width, 2, 1e-6) && same(it("gzT").text.insets, [4, 2, 4, 2], 1e-6),
   "with the switch on, a group's text sizes, line widths and text margins scale with it",
   `size ${it("gzT").text.paragraphs[0].runs[0].size}, line ${it("gzL").stroke.width}, insets ${it("gzT").text.insets}`);
   await undo();
@@ -2407,7 +2408,7 @@ async function groupResizeChecks(app) {
   };
   await type("w", 101 * 2);   // (its outline is 101 pt wide: the line's half widths stick out each side)
   const wide = itemsBBox([it("gzG")]);
-  check(near(wide[2] - wide[0], 202, 0.02) && it("gzT").text.paragraphs[0].runs[0].size === 12,
+  check(near(wide[2] - wide[0], 202, 0.02) && near(it("gzT").text.paragraphs[0].runs[0].size, 12, 1e-6),
     "a group's typed width scales its text and lines too while the switch is on, and comes out exactly as typed", `${wide} size ${it("gzT").text.paragraphs[0].runs[0].size}`);
   await undo();
   panelBox()?.click();   // (the properties panel's box turns it off, as the Arrange tab's button would)
