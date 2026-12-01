@@ -196,6 +196,7 @@ from conda-forge and PyPI (`environment.yml`), each under its own license.
 | python-pptx | MIT |
 | pywebview | BSD-3-Clause |
 | cryptography | Apache-2.0 or BSD-3-Clause |
+| Dulwich | Apache-2.0 or GPL-2.0-or-later |
 | pytest (tests only) | MIT |
 | Ghostscript (optional; EPS export, CMYK) | AGPL-3.0 |
 | Poppler (optional; its pdftocairo) | GPL-2.0 or GPL-3.0 |

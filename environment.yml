@@ -17,6 +17,7 @@ dependencies:
   - matplotlib-base>=3.9,<4    # equations: LaTeX maths drawn as real text (mathtext)
   - python-pptx>=1,<2        # export to editable PowerPoint
   - cryptography>=44       # checks that an update was signed with the release key
+  - dulwich>=1.2,<2        # History: each figure's checkpoints, kept as a git repository
   - pytest
   - ghostscript    # optional: EPS export, CMYK PDF
   - librsvg        # optional: SVG -> PDF when a plot has no PDF copy
