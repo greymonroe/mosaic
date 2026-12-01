@@ -39,25 +39,32 @@ jobs:
           MOSAIC_APP_DIR: ${{ runner.temp }}/Applications
       - name: Check the app and the installed copy of mosaic
         run: |
-          app="$RUNNER_TEMP/Applications/mosaic.app/Contents/MacOS/mosaic"
+          contents="$RUNNER_TEMP/Applications/mosaic.app/Contents"
+          app="$contents/MacOS/mosaic"
           test -x "$app"
-          # The environment's Python, linked into the app, runs from there so macOS names it mosaic
-          py="$RUNNER_TEMP/Applications/mosaic.app/Contents/MacOS/python"
-          test -L "$py"
+          # The app's program is labapp's launcher, which runs the environment's Python inside itself
+          # (so macOS names it mosaic); Resources/launcher.txt says which Python, its library and module
+          cat "$contents/Resources/launcher.txt"
+          grep -qx 'module=mosaic' "$contents/Resources/launcher.txt"
+          py="$(sed -n 's/^python=//p' "$contents/Resources/launcher.txt")"
+          lib="$(sed -n 's/^libpython=//p' "$contents/Resources/launcher.txt")"
+          test -x "$py" && test -f "$lib"
+          echo "PY=$py" >> "$GITHUB_ENV"
+          test "$(plutil -extract CFBundleName raw "$contents/Info.plist")" = mosaic
+          codesign --verify "$RUNNER_TEMP/Applications/mosaic.app"
           cd "$RUNNER_TEMP"   # away from the source folder, so the installed copy is the one tested
           "$py" -c "import mosaic, os; ui = os.path.join(os.path.dirname(mosaic.__file__), 'ui', 'index.html'); assert os.path.exists(ui), ui; print(mosaic.__file__)"
-          "$py" -c "import Foundation; name = Foundation.NSBundle.mainBundle().infoDictionary()['CFBundleName']; assert name == 'mosaic', name"
           "$py" -m mosaic export --help
       - name: The installed app opens its window with the editor in it
         timeout-minutes: 6
         run: |
-          py="$RUNNER_TEMP/Applications/mosaic.app/Contents/MacOS/python"
+          py="$PY"   # the environment's Python, from the app's launcher.txt (the check above)
           cd "$RUNNER_TEMP"
           MOSAIC_HOME="$(mktemp -d)" MOSAIC_SMOKETEST=launch MOSAIC_NO_UPDATES=1 "$py" -P -m mosaic | tee smoke.txt
           grep -q 'SMOKE launch: {"ready": true' smoke.txt
       - name: Double-clicking a .mff (or an older .mosaic or .figasm) opens it in the installed app
         run: |
-          py="$RUNNER_TEMP/Applications/mosaic.app/Contents/MacOS/python"
+          py="$PY"   # the environment's Python, from the app's launcher.txt (the check above)
           cd "$RUNNER_TEMP"
           "$py" -c "
           import os
@@ -73,7 +80,7 @@ jobs:
           "
       - name: The installed copy updates itself, goes back and takes a test version
         run: |
-          py="$RUNNER_TEMP/Applications/mosaic.app/Contents/MacOS/python"
+          py="$PY"   # the environment's Python, from the app's launcher.txt (the check above)
           "$py" tools/update_e2e.py --python "$py"
 
   windows:
