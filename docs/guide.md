@@ -38,7 +38,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
 ![The mosaic window, numbered](images/window-tour.png)
 
 1. **Tabs** across the top:
-   - **Home**: New, Open, Save; Undo, Redo; **Text** (font, size, colour, alignment and more: see
+   - **Home**: New, Open, **Import** (place plot files), Save; Undo, Redo; **Text** (font, size, colour, alignment and more: see
      [Text and panel labels](#text-and-panel-labels)); Cut, Copy, Paste, Painter; Duplicate,
      Again, Delete; Add page, Size, Fit page; Swatches, Text styles, Object styles, Fonts.
    - **Arrange**: Align, Distribute, Spacing, Align to, Rotate, Match size (with the **Scale
@@ -255,7 +255,7 @@ mosaic document (`.mff`).
 
 ## Pictures
 
-**Placing:** drag PDF, SVG, PNG, JPEG or TIFF files onto the page, or click **Picture** (I), or
+**Placing:** drag PDF, SVG, PNG, JPEG or TIFF files onto the page, or click **Import** in the Home tab or **Picture** in the tools (I), or
 copy the files in Finder or Explorer and paste them (⌘V). They land at **true size**, exactly as
 the file says. Several files at once arrive in a cascade. Dropped on a page in the Pages list,
 they go on that page. A PowerPoint deck dropped on the window brings in its slides instead (see

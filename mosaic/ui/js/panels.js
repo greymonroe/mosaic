@@ -241,6 +241,14 @@ export const panels = {
     });
     return b;
   },
+  // Import, beside Open: Insert picture (the tool column's Picture), named for bringing plot files in
+  importButton() {
+    const b = this.toolButton("insertPicture", "picture");
+    b.querySelector(".tool-label").textContent = "Import";
+    b.dataset.tipName = "Import";
+    b.dataset.tipDesc = "Place plot files (PDF, SVG, PNG, TIFF, JPEG) on the page, linked to their files";
+    return b;
+  },
   // A button that switches a setting on and off and shows which (Rulers, Grid, Guides, Snap)
   toggleButton(cmd, iconName, pref, hint = "") {
     const b = this.toolButton(cmd, iconName);
@@ -652,7 +660,7 @@ export const panels = {
     };
     const tabs = [
       ["home", "Home", [
-        group("File", t("new", "new"), t("open", "open"), t("save", "save"), t("refreshAll", "refresh")),
+        group("File", t("new", "new"), t("open", "open"), this.importButton(), t("save", "save"), t("refreshAll", "refresh")),
         group("Edit", t("undo", "undo"), t("redo", "redo")),
         textRibbon.build(this.app, this),
         group("Clipboard", t("cut", "cut"), t("copy", "copy"), t("paste", "paste"), this.painterButton()),
