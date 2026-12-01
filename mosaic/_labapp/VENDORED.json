@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "f60bb59",
+ "commit": "4b5dc60",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "citation.py": "e5baf5a6ca054f9416c95433599034b6f63af225f962c5faa62a5c58a329916a",
@@ -16,6 +16,7 @@
   "guidelines.py": "e95e4702aa7dab7853910c0328c502676aa12942a42bd93eaf7004706e22ea1d",
   "history.py": "378175201b731a6e9afdd3cf94bb491dc224bc033a078e869da7fe69363e7a83",
   "historyimport.py": "c59f0366744e085b754aa34a2df1d9774d2dce07cf4d2d77b0fb9fa4fc48714c",
+  "historyservice.py": "05736bb8725d135cf24ee54dfdb98205f72c02f0567c65957a03a83bba70d7e3",
   "installcheck.py": "c4f719d53eba847217a3a567ec457452b2f647a7f394bdb7155b7f68b740e4e2",
   "journal.schema.json": "4ba98a9b90a2f2908ae709aa6edc8fed4642abef497dae7629a3036fa8fe1238",
   "journalfile.py": "e48e80c061006de77149b8ed12f14a9dae93e09b8ae886f4badb9e9cc9de59dc",
@@ -62,6 +63,8 @@
   "mac/redraw.py": "dea4d3d0f8d1b09660b7a8cd9833806612e508e615e1f95801fd6043c90cd611",
   "mac/title.py": "fd9f752e754747bac194a1c92e166aa78fb4770c22fdd12a8a7ded24d1149602",
   "mac/writinghelp.py": "2680656c36b3a511a44315434ff04c85cdf47750f9c01f335867540c4d8de6d6",
+  "web/history.css": "cae0b2ce5ae3e6600589ab1595c23d30dc4521679fe4eea989989d9e1db0e3b9",
+  "web/history.js": "e3df343ae9b6de7c0a7867311b8a1c6a52955ae7e6189eaaa5a771adfb26aa1d",
   "web/tips.css": "f454497164b7d8ccb5b86245cce3eda078654fc7949e0ac2f7e9a04f651a08da",
   "web/tips.js": "045131c1653912b6b148d565eb790f612dfe179be48d0864d2b7538198fb9b5c",
   "web/zoombox.css": "b53c7af11558d0e07e9b5bad24c4f57cb8358a933a03c7878e56090f8ba9046a",

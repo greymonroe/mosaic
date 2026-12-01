@@ -1,0 +1,31 @@
+/* History (history.js): the panel of a document's checkpoints and History's settings. Shared by prose
+   and mosaic: their own colours where the page has them (--history-* to set them outright; else
+   prose's, or mosaic's), these otherwise. */
+.labapp-history, .labapp-history-settings { font: inherit; color: var(--history-ink, var(--ink, var(--text, #1d1d22))); }
+.labapp-history-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.labapp-history-bar label { display: inline-flex; align-items: center; gap: 4px; }
+.labapp-history-filters { margin-left: auto; display: inline-flex; gap: 10px; }
+.labapp-history-list { max-height: 46vh; min-height: 120px; overflow: auto; outline: none;
+  border: 1px solid var(--history-line, var(--line-color, var(--line, rgba(0, 0, 0, .18)))); border-radius: 6px;
+  background: var(--history-bg, var(--page, var(--panel, #fff))); }
+.labapp-history-day { position: sticky; top: 0; padding: 4px 10px; font-size: .85em; font-weight: 600;
+  color: var(--history-ink-2, var(--ink-2, var(--muted, #6b6b75)));
+  background: var(--history-day-bg, var(--chrome-2, var(--panel, #f4f4f6))); }
+.labapp-history-row { display: grid; grid-template-columns: 4em minmax(8em, auto) 1fr; gap: 8px; align-items: baseline;
+  padding: 4px 10px; cursor: default; outline: none; }
+.labapp-history-row:hover { background: var(--history-hover, var(--hover, rgba(0, 0, 0, .05))); }
+.labapp-history-row.selected { background: var(--history-lit, var(--accent, #2b5fc7)); color: var(--history-lit-ink, var(--accent-text, #fff)); }
+.labapp-history-row.selected .labapp-history-detail, .labapp-history-row.selected .labapp-history-time { color: inherit; opacity: .85; }
+.labapp-history-row.named .labapp-history-title { font-weight: 600; }
+.labapp-history-row.editing .labapp-history-title { font-style: italic; }
+.labapp-history-time { font-variant-numeric: tabular-nums; color: var(--history-ink-2, var(--ink-2, var(--muted, #6b6b75))); }
+.labapp-history-detail { color: var(--history-ink-2, var(--ink-2, var(--muted, #6b6b75))); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.labapp-history-note { color: var(--history-ink-2, var(--ink-2, var(--muted, #6b6b75))); margin: 6px 0; }
+.labapp-history-busy { margin: 0 0 8px; font-style: italic; }
+.labapp-history-warn { color: var(--history-warn, #b3261e); font-weight: 600; }
+.labapp-history-settings label { display: block; margin: 6px 0; }
+.labapp-history-settings fieldset { border: 0; margin: 0; padding: 0 0 0 1.4em; }
+.labapp-history-settings fieldset[disabled] { opacity: .55; }
+.labapp-history-settings .labapp-history-master { font-weight: 600; }
+.labapp-history-keep { margin: 6px 0; line-height: 1.9; }
+.labapp-history-settings input[type=number] { font: inherit; }

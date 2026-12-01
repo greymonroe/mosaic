@@ -1,0 +1,329 @@
+// History: the panel listing a document's checkpoints, its alternate versions, and History's
+// settings. Shared by prose and mosaic (labapp/web, served as labapp/history.js and history.css);
+// each app puts the panel in its own dialog and says how to do the parts that are its own.
+// The words are plain ones (checkpoint, alternate version, restore): never git's.
+//
+// The app gives:
+//   call(action, payload)  its API's history(action, payload) → HistoryService.handle (Python)
+//   docId, docName         the open document's id and name
+//   beforeChange()         keep the document's unsaved work as a checkpoint before the panel changes
+//                          what's open (restore, switch version); false stops the change
+//   load(entry)            open that checkpoint's content in the editor (and save the file), after a
+//                          restore or a switch of version
+//   openCopy(entry)        write that checkpoint out as a new document (the app asks where)
+//   compare(entry)         optional: compare that checkpoint with the document as it is
+//   confirm(title, text)   a yes/no question → Promise<boolean>
+//   ask(title, prompt, value, placeholder)  a line of text → Promise<string|null>
+//   message(title, text)   tell the person something → Promise
+//   close()                close the panel's dialog
+
+const DAY = 86400;
+
+// Day headings: Today, Yesterday, the weekday within a week, else the date ("1 Dec 2026")
+export function dayLabel(t, now = Date.now() / 1000) {
+  const d = new Date(t * 1000), n = new Date(now * 1000);
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() / 1000;
+  const days = Math.round((start(n) - start(d)) / DAY);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days > 1 && days < 7) return d.toLocaleDateString("en-GB", { weekday: "long" });
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export function clock(t) {
+  return new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+// A checkpoint's line: its name if it has one, else what made it
+export function title(e) {
+  if (e.note) return e.note;
+  return { save: "Saved", editing: "While editing", restore: "Restored", combine: "Combined", named: "Checkpoint", import: "Saved" }[e.kind] || "Saved";
+}
+
+// What's said after the title: words, the file's name then (when it differs from now's)
+export function detail(e, docName = "") {
+  const bits = [];
+  if (e.named && e.kind !== "restore") bits.push("named");
+  if (e.kind === "editing" && e.note) bits.push("while editing");
+  if (e.words != null) bits.push(`${Number(e.words).toLocaleString("en-GB")} words`);
+  if (e.name && docName && e.name !== docName) bits.push(`saved as “${e.name}”`);
+  return bits.join(" · ");
+}
+
+// Which checkpoints show: named ones only, or all but those made while editing (when hidden)
+export function visible(entries, { namedOnly = false, editing = true } = {}) {
+  return entries.filter((e, i) => (namedOnly ? e.named : (editing || e.kind !== "editing" || e.named || i === 0)));
+}
+
+// Checkpoints under their day's heading, newest first: [{day, entries}]
+export function byDay(entries, now = Date.now() / 1000) {
+  const out = [];
+  for (const e of entries) {
+    const day = dayLabel(e.t, now);
+    if (!out.length || out[out.length - 1].day !== day) out.push({ day, entries: [] });
+    out[out.length - 1].entries.push(e);
+  }
+  return out;
+}
+
+export function bytes(n) {
+  if (!n) return "0 MB";
+  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
+  if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+  return `${(n / 1e9).toFixed(2)} GB`;
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// The panel. Returns {el, refresh()}; the app puts el in its dialog.
+export function historyPanel(doc = document, o) {
+  const el = doc.createElement("div");
+  el.className = "labapp-history";
+  const state = { namedOnly: false, editing: true, selected: null, version: null, data: null };
+
+  const say = async (e) => { await (o.message ? o.message("History", e?.message || String(e)) : null); };
+  const run = async (fn) => { try { return await fn(); } catch (e) { await say(e); return null; } };
+
+  async function refresh() {
+    const data = await run(() => o.call("list", { doc: o.docId, version: state.version }));
+    if (!data) return;
+    state.data = data;
+    if (!state.version) state.version = data.current;
+    draw();
+    if (data.importing?.running) setTimeout(() => { if (el.isConnected) refresh(); }, 1500);
+    room();
+  }
+
+  async function room() {
+    const r = await run(() => o.call("room", {}));
+    const foot = el.querySelector(".labapp-history-room");
+    if (!r || !foot) return;
+    const mine = r.documents.find((d) => d.id === o.docId);
+    foot.innerHTML = (mine ? `This document's history takes ${bytes(mine.own)}`
+      + (mine.shared ? ` (and ${bytes(mine.shared)} it shares with other documents)` : "") + ". " : "")
+      + `All history: ${bytes(r.bytes)}.`
+      + (r.too_big ? ` <b class="labapp-history-warn">That's more than the ${esc(r.warn_gb)} GB set in History's settings.</b>` : "");
+  }
+
+  function draw() {
+    const d = state.data;
+    if (!d.enabled && !d.known) {
+      el.innerHTML = `<p class="labapp-history-note">History is off. When it's on, ${esc(o.appName || "the app")} keeps checkpoints of your documents on this computer, so you can go back to an earlier one, keep alternate versions and compare them.</p>`
+        + `<p><button type="button" data-act="on">Turn On History…</button></p>`;
+      el.querySelector("[data-act=on]").onclick = () => turnOn();
+      return;
+    }
+    const versions = d.versions || [];
+    const entries = visible(d.entries || [], state);
+    if (state.selected && !entries.some((e) => e.id === state.selected)) state.selected = null;
+    if (!state.selected && entries.length) state.selected = entries[0].id;
+    const vopts = versions.map((v) => `<option value="${esc(v.id)}"${v.id === state.version ? " selected" : ""}>${esc(v.name)}${v.current ? " (open)" : ""}</option>`).join("");
+    let rows = "";
+    for (const g of byDay(entries)) {
+      rows += `<div class="labapp-history-day" role="presentation">${esc(g.day)}</div>`;
+      for (const e of g.entries) {
+        const sel = e.id === state.selected;
+        rows += `<div class="labapp-history-row${e.named ? " named" : ""}${e.kind === "editing" ? " editing" : ""}${sel ? " selected" : ""}" role="option" aria-selected="${sel}" data-id="${esc(e.id)}" tabindex="${sel ? 0 : -1}">`
+          + `<span class="labapp-history-time">${esc(clock(e.t))}</span>`
+          + `<span class="labapp-history-title">${esc(title(e))}</span>`
+          + `<span class="labapp-history-detail">${esc(detail(e, o.docName))}</span></div>`;
+      }
+    }
+    if (!entries.length) rows = `<p class="labapp-history-note">${state.namedOnly ? "No named checkpoints yet: Save Checkpoint keeps the document as it is now under a name." : "No checkpoints yet: one is kept each time you save."}</p>`;
+    const viewingOther = state.version && state.version !== d.current;
+    el.innerHTML = (d.importing?.running ? `<p class="labapp-history-busy">Bringing in earlier versions… ${esc(d.importing.step || "")}</p>` : "")
+      + (!d.enabled ? `<p class="labapp-history-note">History is off: nothing new is kept. <button type="button" data-act="on">Turn On…</button></p>` : "")
+      + `<div class="labapp-history-bar">`
+      + `<label>Version <select class="labapp-history-version" aria-label="Alternate version">${vopts}</select></label>`
+      + (viewingOther ? `<button type="button" data-act="switch">Switch to This Version</button>` : "")
+      + `<button type="button" data-act="newversion" title="An alternate version of the document, starting from the selected checkpoint">New Alternate Version…</button>`
+      + `<button type="button" data-act="renameversion">Rename…</button>`
+      + (versions.length > 1 && !viewingOther ? "" : versions.length > 1 ? `<button type="button" data-act="deleteversion">Delete Version…</button>` : "")
+      + ((d.deleted || []).length ? `<button type="button" data-act="undelete">Bring Back a Version…</button>` : "")
+      + `</div>`
+      + `<div class="labapp-history-bar">`
+      + `<button type="button" data-act="restore"${viewingOther ? " disabled" : ""} title="Make the selected checkpoint the document as it is (what's there now stays in History)">Restore</button>`
+      + `<button type="button" data-act="copy" title="Open the selected checkpoint as a new document">Open as Copy…</button>`
+      + (o.compare ? `<button type="button" data-act="compare" title="Compare the selected checkpoint with the document as it is">Compare…</button>` : "")
+      + `<button type="button" data-act="name">Name…</button>`
+      + `<button type="button" data-act="delete">Delete…</button>`
+      + `<span class="labapp-history-filters">`
+      + `<label><input type="checkbox" data-filter="editing"${state.editing ? " checked" : ""}> While editing</label>`
+      + `<label><input type="checkbox" data-filter="namedOnly"${state.namedOnly ? " checked" : ""}> Named only</label></span>`
+      + `</div>`
+      + `<div class="labapp-history-list" role="listbox" aria-label="Checkpoints" tabindex="-1">${rows}</div>`
+      + `<p class="labapp-history-room labapp-history-note"></p>`;
+    wire();
+  }
+
+  const selectedEntry = () => (state.data?.entries || []).find((e) => e.id === state.selected) || null;
+
+  function wire() {
+    el.querySelector(".labapp-history-version")?.addEventListener("change", (ev) => { state.version = ev.target.value; state.selected = null; refresh(); });
+    for (const b of el.querySelectorAll("[data-filter]")) b.onchange = () => { state[b.dataset.filter] = b.checked; draw(); room(); };
+    for (const r of el.querySelectorAll(".labapp-history-row")) {
+      r.onclick = () => select(r.dataset.id);
+      r.ondblclick = () => act("copy");
+    }
+    for (const b of el.querySelectorAll("button[data-act]")) b.onclick = () => act(b.dataset.act);
+    el.querySelector(".labapp-history-list")?.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+      ev.preventDefault();
+      const ids = [...el.querySelectorAll(".labapp-history-row")].map((r) => r.dataset.id);
+      const i = ids.indexOf(state.selected) + (ev.key === "ArrowDown" ? 1 : -1);
+      if (i >= 0 && i < ids.length) select(ids[i]);
+    });
+  }
+
+  function select(id) {
+    state.selected = id;
+    for (const r of el.querySelectorAll(".labapp-history-row")) {
+      const on = r.dataset.id === id;
+      r.classList.toggle("selected", on);
+      r.setAttribute("aria-selected", String(on));
+      r.tabIndex = on ? 0 : -1;
+      if (on) { r.focus({ preventScroll: true }); r.scrollIntoView({ block: "nearest" }); }
+    }
+  }
+
+  async function turnOn() {
+    const ok = await o.confirm("Turn On History", `${o.appName || "The app"} will keep checkpoints of your documents on this computer (Settings ▸ History has every option). Earlier versions it kept are brought in too.`);
+    if (!ok) return;
+    await run(() => o.call("set_settings", { changes: { enabled: true } }));
+    await refresh();
+  }
+
+  async function act(what) {
+    const d = state.data, e = selectedEntry();
+    const when = e ? `${dayLabel(e.t)} at ${clock(e.t)}` : "";
+    if (what === "on") return turnOn();
+    if (what === "restore" && e) {
+      if (!await o.confirm("Restore", `Make the checkpoint from ${when}${e.note ? ` (“${e.note}”)` : ""} the document as it is? What's there now stays in History, so this can be undone by restoring it.`)) return;
+      if (o.beforeChange && (await o.beforeChange()) === false) return;
+      const got = await run(() => o.call("restore", { doc: o.docId, id: e.id }));
+      if (got) { await o.load(got); state.selected = got.id; await refresh(); }
+      return;
+    }
+    if (what === "copy" && e) return run(() => o.openCopy(e));
+    if (what === "compare" && e) return run(() => o.compare(e));
+    if (what === "name" && e) {
+      const v = await o.ask(e.named ? "Rename the Checkpoint" : "Name the Checkpoint", `A name for the checkpoint from ${when} (named ones are kept until you delete them; empty: no name)`, e.named ? e.note : "", "Submitted to the journal");
+      if (v === null) return;
+      await run(() => o.call("name", { doc: o.docId, id: e.id, note: v.trim() || null }));
+      return refresh();
+    }
+    if (what === "delete" && e) {
+      const newest = (d.entries || [])[0];
+      if (newest && newest.id === e.id) return o.message("History", "The newest checkpoint is the document as it is, so it stays.");
+      if (!await o.confirm("Delete Checkpoint", `Delete the checkpoint from ${when}${e.note ? ` (“${e.note}”)` : ""}? This can't be undone.`)) return;
+      await run(() => o.call("delete", { doc: o.docId, ids: [e.id], version: state.version }));
+      return refresh();
+    }
+    if (what === "newversion") {
+      const name = await o.ask("New Alternate Version", `A name for an alternate version starting from ${e ? `the checkpoint from ${when}` : "the document as it is"}. The version open now stays as it is.`, "", "Shorter abstract");
+      if (!name || !name.trim()) return;
+      const fromOlder = e && d.entries[0] && e.id !== d.entries[0].id;
+      if (o.beforeChange && (await o.beforeChange()) === false) return;
+      const vid = await run(() => o.call("new_version", { doc: o.docId, name: name.trim(), from: e ? e.id : null, switch: true }));
+      if (!vid) return;
+      state.version = vid;
+      if (fromOlder) await o.load(e);
+      return refresh();
+    }
+    if (what === "switch") {
+      if (o.beforeChange && (await o.beforeChange()) === false) return;
+      const latest = await run(() => o.call("switch_version", { doc: o.docId, version: state.version }));
+      if (latest) await o.load(latest);
+      return refresh();
+    }
+    if (what === "renameversion") {
+      const v = (d.versions || []).find((x) => x.id === state.version);
+      const name = await o.ask("Rename the Version", "A new name for this alternate version", v?.name || "", "");
+      if (!name || !name.trim()) return;
+      await run(() => o.call("rename_version", { doc: o.docId, version: state.version, name: name.trim() }));
+      return refresh();
+    }
+    if (what === "deleteversion") {
+      const v = (d.versions || []).find((x) => x.id === state.version);
+      if (!await o.confirm("Delete Version", `Delete the alternate version “${v?.name}”? It can be brought back for 30 days.`)) return;
+      await run(() => o.call("delete_version", { doc: o.docId, version: state.version }));
+      state.version = d.current;
+      return refresh();
+    }
+    if (what === "undelete") {
+      const gone = d.deleted || [];
+      const names = gone.map((g) => g.name).join(", ");
+      const pick = gone.length === 1 ? gone[0].name : await o.ask("Bring Back a Version", `Which one? (${names})`, gone[gone.length - 1].name, "");
+      const g = gone.find((x) => x.name === (pick || "").trim());
+      if (!g) return;
+      const vid = await run(() => o.call("undelete_version", { doc: o.docId, ref: g.ref }));
+      if (vid) state.version = vid;
+      return refresh();
+    }
+    return null;
+  }
+
+  refresh();
+  return { el, refresh };
+}
+
+// History's settings (every knob), for the app's Settings. Returns {el, refresh()}.
+export function historySettings(doc = document, o) {
+  const el = doc.createElement("div");
+  el.className = "labapp-history-settings";
+  const num = (k, v, w = 4) => `<input type="number" min="0" step="any" data-key="${k}" value="${esc(v)}" style="width:${w}em">`;
+  const pick = (k, v, opts) => `<select data-key="${k}">${opts.map(([val, label]) => `<option value="${esc(val)}"${String(val) === String(v) ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
+
+  async function refresh() {
+    let got;
+    try { got = await o.call("settings", {}); } catch (e) { el.textContent = e.message; return; }
+    const r = got.rules, off = !r.enabled;
+    el.innerHTML = `<label class="labapp-history-master"><input type="checkbox" data-key="enabled"${r.enabled ? " checked" : ""}> Keep a history of my documents</label>`
+      + `<p class="labapp-history-note">Checkpoints are kept on this computer, outside the documents, so a file you send stays as it is.</p>`
+      + `<fieldset${off ? " disabled" : ""}>`
+      + `<label><input type="checkbox" data-key="on_save"${r.on_save ? " checked" : ""}> A checkpoint each time I save</label>`
+      + `<label>A checkpoint while I edit: ${pick("every_minutes", r.every_minutes, [[0, "Never"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [30, "Every 30 minutes"]])}</label>`
+      + `<div class="labapp-history-keep">As they age, keep: every checkpoint for ${num("keep_all_hours", r.keep_all_hours)} hours,`
+      + ` then one an hour up to ${num("hourly_days", r.hourly_days)} days old, one a day up to ${num("daily_days", r.daily_days)} days,`
+      + ` one a week up to ${num("weekly_days", r.weekly_days)} days, then ${pick("after", r.after, [["monthly", "one a month"], ["delete", "none"]])}.`
+      + ` Named checkpoints are kept until you delete them.</div>`
+      + `<label><input type="checkbox" data-key="thin_imported"${r.thin_imported ? " checked" : ""}> Thin out versions brought in from before History too</label>`
+      + `<label>A document copied outside ${esc(o.appName || "the app")}: ${pick("duplicates", r.duplicates, [["own", "its own history, starting with the original's"], ["share", "shares the original's history"], ["empty", "its own history, starting empty"], ["ask", "ask me"]])}</label>`
+      + `<label>Tell me when all history passes ${num("warn_gb", r.warn_gb)} GB (0: never)</label>`
+      + `</fieldset>`
+      + `<p class="labapp-history-room labapp-history-note"></p>`
+      + `<p><button type="button" data-act="cleanup"${off && !got.exists ? " disabled" : ""}>Clean Up Now</button></p>`;
+    for (const c of el.querySelectorAll("[data-key]")) c.onchange = () => change(c);
+    el.querySelector("[data-act=cleanup]").onclick = cleanUp;
+    if (got.exists) room();
+  }
+
+  async function room() {
+    try {
+      const r = await o.call("room", {});
+      const p = el.querySelector(".labapp-history-room");
+      if (p) p.innerHTML = `All history takes ${bytes(r.bytes)} on this computer.` + (r.too_big ? ` <b class="labapp-history-warn">More than the ${esc(r.warn_gb)} GB set.</b>` : "");
+    } catch { /* (no store yet) */ }
+  }
+
+  async function change(c) {
+    const k = c.dataset.key;
+    let v = c.type === "checkbox" ? c.checked : c.type === "number" ? Number(c.value) : c.value;
+    if (k === "every_minutes") v = Number(v);
+    if (k === "enabled" && v && o.confirm && !await o.confirm("Turn On History", `${o.appName || "The app"} will keep checkpoints of your documents on this computer. Earlier versions it kept are brought in too.`)) { c.checked = false; return; }
+    try { await o.call("set_settings", { changes: { [k]: v } }); } catch (e) { if (o.message) await o.message("History", e.message); }
+    refresh();
+  }
+
+  async function cleanUp() {
+    if (o.confirm && !await o.confirm("Clean Up History", "Thin out every document's checkpoints by the rules above now, and free the room nothing uses any more? Named checkpoints stay.")) return;
+    try {
+      const got = await o.call("clean_up", {});
+      if (o.message) await o.message("History", `Freed ${bytes(got.freed)}. All history now takes ${bytes(got.bytes)}.`);
+    } catch (e) { if (o.message) await o.message("History", e.message); }
+    refresh();
+  }
+
+  refresh();
+  return { el, refresh };
+}
