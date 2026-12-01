@@ -1,6 +1,6 @@
 # Runs the installers on fresh machines without conda, as a collaborator would, and checks the
-# result, opening the installed app in its real window (hidden) on each system; then on a Mac
-# and Windows the installed copy updates itself, goes back a version and takes a test version
+# result, opening the installed app in its real window (hidden) on each system; then on each
+# the installed copy updates itself, goes back a version and takes a test version
 # (tools/update_e2e.py, from a stand-in GitHub). Windows is also installed for an account whose
 # folder has a space in its name. Only when the installers, what they install or
 # the updates change (macOS minutes cost more), or by hand.
@@ -215,3 +215,7 @@ jobs:
             timeout 300 xvfb-run -a "$PY" -P -m mosaic 2>&1 | tee smoke.txt
           grep -q 'SMOKE ready errors=\[\]' smoke.txt
           grep -q 'close confirmation: False before an edit, True after' smoke.txt
+      - name: The installed copy updates itself, goes back and takes a test version
+        timeout-minutes: 20
+        run: |
+          "$PY" tools/update_e2e.py --python "$PY"

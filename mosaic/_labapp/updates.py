@@ -71,7 +71,7 @@ MANIFEST = "release.json"         # the signed description among a release's fil
 CHECK_EVERY = 6 * 3600            # seconds between looks while the app stays open
 FIRST_LOOK = 20                   # seconds after starting, so the look doesn't slow the start
 MAX_TRIES = 2                     # failed installs of one version before it waits for a click
-INSTALLER = {"darwin": "install-mac.command", "win32": "install-windows.bat"}.get(sys.platform)
+INSTALLER = {"darwin": "install-mac.command", "win32": "install-windows.bat", "linux": "install-linux.sh"}.get(sys.platform)
 LOCK, RESULT, LOG = "install.lock", "install.result", "install.log"
 
 
@@ -324,9 +324,11 @@ def release_view(rel: dict) -> dict | None:
             "notes": rel.get("body") or "", "published": rel.get("published_at"), "assets": assets}
 
 
-def pick(releases: list[dict], channel: str, current: str, skip: str | None = None):
+def pick(releases: list[dict], channel: str, current: str, skip: str | None = None, oldest: str | None = None):
     """(the newest release on the channel, the one to update to: newer than `current` and than a
-    version skipped, the one before `current`: for going back)."""
+    version skipped, the one before `current`: for going back). `oldest`: the first version that
+    updates itself (data/updates.json's "self_updating_since"); going back never goes below it,
+    since a version without the updater would stay where it is for good."""
     on = sorted((r for r in releases if channel == "test" or not r["prerelease"]),
                 key=lambda r: parse_version(r["version"]), reverse=True)
     cur = parse_version(current)
@@ -334,7 +336,8 @@ def pick(releases: list[dict], channel: str, current: str, skip: str | None = No
     update = newest if newest and parse_version(newest["version"]) > cur else None
     if update and skip and parse_version(update["version"]) <= parse_version(skip):
         update = None
-    previous = next((r for r in on if parse_version(r["version"]) < cur), None)
+    floor = parse_version(oldest) if oldest else ()
+    previous = next((r for r in on if floor <= parse_version(r["version"]) < cur), None)
     return newest, update, previous
 
 
@@ -684,7 +687,8 @@ class Updater:
             info = settings()
             listed = self._get(f"/repos/{info['owner']}/{info['repo']}/releases?per_page=50")
             releases = [r for r in (release_view(x) for x in listed if isinstance(x, dict)) if r]
-            newest, update, previous = pick(releases, self.channel(), self.version, self.state.get("skip"))
+            newest, update, previous = pick(releases, self.channel(), self.version, self.state.get("skip"),
+                                            info.get("self_updating_since"))
             with self.lock:
                 self.state.update(checked=time.time(), newest=newest, update=update, previous=previous)
                 staged = self.state.get("staged")
@@ -909,8 +913,8 @@ class Updater:
             env[_env("NO_OPEN")] = "1"
         log = open(os.path.join(folder, LOG), "w", encoding="utf-8")
         try:
-            if sys.platform == "darwin":
-                if mac_app_dir():
+            if sys.platform != "win32":   # Mac and Linux: the installer is a bash script
+                if sys.platform == "darwin" and mac_app_dir():
                     env[_env("APP_DIR")] = mac_app_dir()
                 proc = subprocess.Popen(["/bin/bash", script], cwd=staged["dir"], env=env, stdin=subprocess.DEVNULL,
                                         stdout=log, stderr=subprocess.STDOUT, start_new_session=True)

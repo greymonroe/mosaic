@@ -1,7 +1,7 @@
 """mosaic updating itself for real: an installed copy (made by the installer) updates from a
 stand-in GitHub (tools/fake_github.py, private, with a sign-in), goes back a version, and takes a
-test version, each time through the new version's own installer. Run by CI on Mac and Windows
-after the installer; or by hand on a copy installed for the purpose:
+test version, each time through the new version's own installer. Run by CI on Mac, Windows and
+Linux after the installer; or by hand on a copy installed for the purpose:
 
     python tools/update_e2e.py --python PATH/TO/ENV/python [--keep]
 

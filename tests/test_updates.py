@@ -76,7 +76,7 @@ def github(tmp_path, monkeypatch):
     monkeypatch.setenv("MOSAIC_UPDATE_WEB", gh.web)
     monkeypatch.setenv("MOSAIC_UPDATE_KIND", "installed")
     monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(updates.shared, "INSTALLER", "install-mac.command")   # (Linux has no installer of its own)
+    monkeypatch.setattr(updates.shared, "INSTALLER", "install-mac.command")   # (the stand-in releases' installer, on every system)
     info = {**updates.settings(), "github_app_client_id": "Iv1.test"}
     monkeypatch.setattr(updates.shared, "settings", lambda: info)
     gh.folder_path = folder
