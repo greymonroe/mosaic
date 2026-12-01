@@ -1110,10 +1110,9 @@ class Api:
         try:
             if save_as_from and not figurehistory.same(save_as_from, path):
                 # Save As: a figure of its own, whose history starts with the original's past
-                new = new_document_id()
-                if ident and svc.store.record(ident):
-                    svc.store.fork(ident, new, path=path)
-                ident = new
+                old, ident = ident, new_document_id()   # (its own id even if carrying the history fails)
+                if old and svc.store.record(old):
+                    svc.store.fork(old, ident, path=path)
             else:
                 got = svc.prepare_save(ident, path, lambda: figurehistory.file_files(path),
                                        id_at=figurehistory.id_at, choice=choice)

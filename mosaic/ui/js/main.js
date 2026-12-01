@@ -104,7 +104,7 @@ const app = {
       { title: "File", items: [c("New", "new"), c("Open…", "open"), { title: "Open Recent", recent: true }, "-",
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
-        // (History replaces Browse Versions while it's on: History.js, Settings ▸ History)
+        // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
         c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
         c("Export…", "export"), c("Check Before Export…", "preflight"), c("Figure Report…", "figureReport")] },
@@ -410,6 +410,8 @@ const app = {
   // The editor's side: its calls, a checkpoint put in the editor, a copy of one, Save Checkpoint
   historyOn() { return !!this.prefs.history?.enabled; },
   async historyCall(action, payload = {}) {
+    // (a figure never saved has no history yet: the panel's buttons say so rather than fail)
+    if (payload && "doc" in payload && !payload.doc && action !== "list") throw new Error("Save the figure first: its history starts when it's saved.");
     let got;
     try {
       got = await rpc("history", action, payload);
