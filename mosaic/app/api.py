@@ -488,6 +488,7 @@ class Api:
                 "prefs": self.prefs_get(), "standard_sizes": STANDARD_SIZES, "journals": JOURNALS,
                 "p_styles": _journals.p_styles(),   # (each journal's P values, for brackets' quick-sets)
                 "machine": platform.node(), "shapes": presets.catalog(), "clipboard": clipboard.backend() is not None,
+                "clipboard_writes": hasattr(clipboard.backend(), "write"),   # (copies for other apps; not on Linux)
                 "themes": themes.catalog()}
 
     def theme_css(self, theme: str | None = None, day: str | None = None, night: str | None = None) -> str:
@@ -1067,6 +1068,17 @@ class Api:
         return {"asset_id": aid, "asset": asset, "warnings": []}
 
     # The system clipboard (see clipboard.py) ----------------------------------------------------
+
+    def clipboard_copy(self, packet: dict, doc: dict, page_index: int, item_ids: list | None = None,
+                       doc_path: str | None = None) -> int | None:
+        """Copy (copyout.py): the editor's own copy `packet`, and for other apps the objects
+        `item_ids` of page `page_index` (None: that page, copied pages) as PowerPoint shapes and
+        pictures, drawn when an app asks. The clipboard's change count after it, or None where
+        mosaic can't write the clipboard itself: the editor then writes its copy as text
+        (clipboard_copied)."""
+        from . import copyout
+        doc_dir = os.path.dirname(doc_path) if doc_path else None
+        return copyout.copy(clipboard.backend(), packet, doc, int(page_index), item_ids, doc_dir)
 
     def clipboard_copied(self, text: str) -> int | None:
         """The editor put text on the clipboard: its change count now, to know a later paste's

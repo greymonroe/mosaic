@@ -332,6 +332,11 @@ class PptxWriter:
             frame, rot, fh, fv = it["frame"], it.get("rot", 0), it.get("flip_h"), it.get("flip_v")
         else:
             raw = presets._raw(geom, it.get("adj")) if presets.is_preset(geom) else {}
+            if raw:
+                # Every adjustment the shape has, unchanged ones at their defaults, in its own order:
+                # a slide takes a few, but shapes pasted in PowerPoint with only some are refused
+                # (a star with "adj" but not "hf" and "vf" pasted nothing, 2026-12-01)
+                raw = {n: raw.get(n, v * presets._unit(geom, n)) for n, v in presets.defaults(geom).items()}
             av = "".join(f'<a:gd name="{n}" fmla="val {int(round(v))}"/>' for n, v in raw.items())
             g = f'<a:prstGeom prst="{geom if presets.is_preset(geom) else "rect"}"><a:avLst>{av}</a:avLst></a:prstGeom>'
             frame, rot, fh, fv = it["frame"], it.get("rot", 0), it.get("flip_h"), it.get("flip_v")

@@ -6190,6 +6190,23 @@ export async function run(app, params) {
     app.run("copy");
     const own = await pasteOne(null, () => app.run("paste"));
     check(own?.type === "picture" && own.asset === pastedPic?.asset, "mosaic's own copy pastes as objects");
+    // The copy for other apps (copyout.py): PowerPoint's shapes and a picture besides mosaic's own
+    // copy, never that copy as text; another mosaic window pastes the objects; Paste as Picture
+    // takes the picture of what was copied; text boxes alone also go as their text
+    const held = await rpc("clipboard_kinds", null);
+    check(app.info.clipboard_writes && held.objects && held.shapes && held.picture && !held.text,
+      "a copy offers other apps PowerPoint shapes and a picture, not mosaic's copy as text", JSON.stringify(held));
+    const elsewhere = await rpc("clipboard_paste", "auto", null);
+    check(elsewhere.kind === "objects" && elsewhere.clip?.items?.[0]?.asset === pastedPic?.asset,
+      "another mosaic window pastes the copied objects", elsewhere.kind);
+    const flat = await pasteOne(null, () => app.paste("picture"));
+    check(flat?.type === "picture" && flat.asset !== pastedPic?.asset && store.doc.assets[flat.asset]?.primary === "pdf",
+      "Paste as Picture of mosaic's own copy places a picture of what was copied (a PDF)", JSON.stringify(flat && store.doc.assets[flat.asset]?.variants && Object.keys(store.doc.assets[flat.asset].variants)));
+    store.select([pastedText?.id].filter(Boolean));
+    app.run("copy");
+    await app.copying;
+    const words = await rpc("clipboard_kinds", null);
+    check(words.objects && words.text, "a copy of text boxes alone offers their text too", JSON.stringify(words));
     const newer = await pasteOne({ text: "Newer" }, () => app.run("paste"));
     check(newer?.textbox, "text copied in another app afterwards wins over mosaic's older copy");
     store.update("Remove the pasted test objects", (doc) => {

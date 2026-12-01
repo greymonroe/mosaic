@@ -160,9 +160,19 @@ count goes up with each drag. PowerPoint refuses slide-thumbnail drags to other 
 sends the window no drag calls for them; only a person dragging can show what a real drag does.
 
 Paste reads the system clipboard on the Python side (`mosaic/app/clipboard.py`): AppKit on
-a Mac, the Windows clipboard API on Windows. The editor self-test sets
+a Mac, the Windows clipboard API on Windows. Copy writes it there too (`write()`, through
+`mosaic/app/copyout.py`): mosaic's own type, plus PowerPoint shapes and a picture promised and
+drawn when an app asks (`mosaic/export/selection.py`, `gvmlwriter.py`). The editor self-test sets
 `MOSAIC_FAKE_CLIPBOARD=1`, which swaps in a clipboard of mosaic's own, so tests never
-touch the real one.
+touch the real one; `tests/test_copy_out.py` checks the Mac's promises on a pasteboard of its
+own (`MacClipboard(name)`), and Windows' delayed rendering in CI only.
+
+To check a copy in PowerPoint without clicking: write a copy to the clipboard from a script that
+keeps the main run loop going (promises are drawn on the main thread), then have PowerPoint
+`paste object (view of document window 1)` into a new presentation and `copy object slide 1` of
+it, and read its slide package (`com.microsoft.PowerPoint-14.0-Slides-Package`) to see what it
+made. Save and restore the clipboard around it, and don't have PowerPoint save to a folder outside
+its sandbox: it waits for a Grant Access click.
 
 GitHub Actions runs the tests on Windows and Linux for every push (`.github/workflows/tests.yml`).
 `installers.yml` runs both installers on fresh Mac and Windows machines when they, what they

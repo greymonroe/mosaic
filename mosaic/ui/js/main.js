@@ -2169,12 +2169,7 @@ const app = {
     });
     walk(sel);
     this.clipboard = { items: clone(sel), assets: clone(assets), page: store.page().id };
-    const text = "mosaic:" + JSON.stringify(this.clipboard);
-    // On the system clipboard too, for other documents; its change count afterwards tells a
-    // paste whether this copy is still the newest thing there
-    this.clipboardCount = null;
-    this.copying = Promise.resolve(navigator.clipboard?.writeText(text)).catch(() => {})
-      .then(() => rpc("clipboard_copied", text)).then((n) => { this.clipboardCount = n; }).catch(() => {});
+    this.toClipboard(store.pageIndex, sel.map((it) => it.id));
     if (cut) this.deleteSelection();
     announce(`${cut ? "Cut" : "Copied"} ${sel.length} object${sel.length === 1 ? "" : "s"}`);
   },
@@ -2184,13 +2179,28 @@ const app = {
   copyPages(cut = false) {
     const indices = store.selectedPages(), n = indices.length;
     this.clipboard = this.pagesPacket(indices);
-    const text = "mosaic:" + JSON.stringify(this.clipboard);
-    this.clipboardCount = null;
-    this.copying = Promise.resolve(navigator.clipboard?.writeText(text)).catch(() => {})
-      .then(() => rpc("clipboard_copied", text)).then((c) => { this.clipboardCount = c; }).catch(() => {});
+    this.toClipboard(indices[0], null);
     const what = n === 1 ? `page ${store.doc.pages[indices[0]].name}` : `${n} pages`;
     if (cut) this.deletePages(indices, false);   // (no question: they're on the clipboard, and Undo brings them back)
     announce(`${cut ? "Cut" : "Copied"} ${what}`);
+  },
+  // The copy just made (this.clipboard) onto the system clipboard, for other mosaic windows and
+  // other apps: mosaic writes it itself with what other apps take (PowerPoint shapes, PDF, SVG,
+  // PNG: of the objects `ids` of page `pageIndex`, or of that page when ids is null), drawn
+  // when an app asks (copyout.py). Where it can't (Linux), its own copy goes as text through the
+  // web view, as before. The clipboard's change count afterwards tells a paste whether this copy
+  // is still the newest thing there. (The document goes as it is now, before a Cut deletes.)
+  toClipboard(pageIndex, ids) {
+    const packet = this.clipboard;
+    const asText = () => {
+      const text = "mosaic:" + JSON.stringify(packet);
+      return Promise.resolve(navigator.clipboard?.writeText(text)).catch(() => {}).then(() => rpc("clipboard_copied", text));
+    };
+    this.clipboardCount = null;
+    const written = this.info?.clipboard_writes
+      ? rpc("clipboard_copy", packet, store.doc, pageIndex, ids, store.path || null).catch(() => null).then((n) => n ?? asText())
+      : asText();
+    this.copying = written.then((n) => { if (this.clipboard === packet) this.clipboardCount = n; }).catch(() => {});
   },
   // Copied pages pasted: after the page showing, selected
   pastePages(clip) {

@@ -938,6 +938,31 @@ pre-export check says so.
   page with nothing selected goes Home too (`canvas.onEmptyClick`). No tab to go back to any more:
   the old "tab before comes back" is gone. Settings: `object_tabs` (new), `text_home_tab`,
   `several_arrange_tab`, each on by default.
+- **Copy out to other apps (2026-12-01, Matthew's choices; plan in the private labapp
+  docs/mosaic-notes/copy-out-plan.md):** a copy used to be `"mosaic:" + JSON` as plain text,
+  which every other app pasted as that string. Now `clipboard_copy` (app/copyout.py) writes one
+  clipboard item from Python (Mac and Windows together; Linux keeps the text, written by the page):
+  mosaic's own type (`io.github.me.mosaic.objects` / "mosaic objects"), which `plan()` reads
+  before anything else, so mosaic-to-mosaic is unchanged and the old text still pastes;
+  PowerPoint's copied shapes (export/gvmlwriter.py: the pptx writer's shapes rewrapped into a
+  locked canvas, the reverse of importers/gvml.py); one picture cropped to the objects (PDF on a
+  Mac, SVG, PNG at 600 dpi with its dpi recorded, see-through, alpha-bled); and plain text only
+  for text boxes alone. Copied pages give a picture of the first page, no shapes. A whole figure
+  page takes about 5 s to draw, so everything but the own copy and the text is promised
+  (NSPasteboardItem data provider; on Windows delayed rendering through a message-only window of
+  mosaic's own in its own thread, `_WinOwner`, also drawing what's still promised at quit) and
+  drawn ahead in the background 0.3 s after the copy (export/selection.py keeps each kind once
+  drawn). mosaic's own windows asking for a kind of their own copy draw it directly, never
+  through the clipboard (AppKit warns about a promise fulfilled on a background thread).
+  Checked in PowerPoint for Mac 16.115 by script (paste object, then copy object of the slide to
+  read what it made): shapes, text and groups arrive editable; pictures keep their SVG;
+  PowerPoint centres the set on the slide; a ready-made shape with only some of its adjustments
+  pasted nothing (a star with `adj` but not `hf`/`vf`), so the pptx writer now writes all of a
+  shape's adjustments whenever one is set. The clipboard PDF leaves placed PDFs' fonts as their
+  files have them (embedding R's Helvetica took 11 s on one page). Matthew's choices: 600 dpi,
+  see-through PNG; a lone picture is just the picture; groups stay editable. Since every copy
+  now carries a picture, Edit ▸ Paste as Picture of a mosaic copy pastes that picture (it used to
+  paste the objects again).
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
   Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.

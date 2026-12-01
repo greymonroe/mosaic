@@ -277,6 +277,27 @@ Some apps copy text and a picture together (Word, Excel, PowerPoint). ⌘V then 
 PowerPoint's slides and shapes as objects; right-click and choose **Paste as picture** for the
 picture instead.
 
+**Copying out to other apps** (Mac and Windows): objects copied in mosaic (⌘C) paste into other
+apps too.
+
+- **PowerPoint** gets editable shapes, lines, text boxes, pictures and groups, the same as the
+  [PowerPoint export](#checking-and-exporting) makes them. Anything PowerPoint can't draw exactly
+  arrives as an exact picture of itself. A placed plot arrives as its picture, with its SVG kept.
+  The objects keep their sizes and their places relative to each other. PowerPoint puts them in
+  the middle of the slide, as it does with anything pasted from another app.
+- **Other apps** (Keynote, Preview, Slack, Inkscape…) get one picture of what you copied, cropped
+  to it: a vector PDF (Mac) or SVG where the app takes one, else a 600 dpi PNG that pastes at
+  its true size. It's see-through around the objects.
+- **Text boxes alone** also go as their text, for an app that only takes text.
+- **Copied pages** go to other apps as a picture of the first page.
+- **Another mosaic window** still pastes the objects themselves. **Edit ▸ Paste as Picture**
+  pastes a picture of them instead.
+
+Copying stays instant. The shapes and pictures are drawn when another app asks for them, or in the
+background a moment after you copy, so a whole figure page is usually ready before you've switched
+to the other app. If you paste straight away, the app waits a few seconds for it. On Linux, other
+apps get nothing from a mosaic copy; mosaic windows still paste it.
+
 - **Linked and stored:** a placed file stays **linked**, so when the file changes (you re-run your
   R code and it saves under the same name), the picture updates within a couple of seconds. It
   keeps its place and its scale, so a plot saved larger gets larger on the page, from its top-left
@@ -1453,7 +1474,8 @@ shape comes in as itself.
 - **Copy and paste:** in PowerPoint, select slides in the slide list, or shapes on a slide, and
   copy (⌘C). Paste (⌘V) in mosaic. They come in where they were on the slide, or at the point
   you right-clicked if you chose Paste from the menu there. **Paste as picture** (right-click)
-  pastes a picture of them instead.
+  pastes a picture of them instead. The other way, objects copied in mosaic paste into
+  PowerPoint as its own shapes (see **Copying out to other apps** in [Pictures](#pictures)).
 - **Drag slides out of PowerPoint** (Mac) onto the page or into the Pages list, as with a deck
   file. PowerPoint only hands over which slides they are, so mosaic reads them from the deck
   as it was last saved, and says so. Save the deck in PowerPoint first if you've changed those

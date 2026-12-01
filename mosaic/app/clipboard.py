@@ -9,9 +9,16 @@ descriptor naming the deck they came from; on a Mac the same names, as com.micro
 Read here, on mosaic's own side, rather than through the web view: a web page can't see
 copied files or PDF data, and WebKit asks before handing over anything another app copied.
 
-The editor's own copies are text starting "mosaic:". The editor writes them through the web
-view and then notes the clipboard's change count, so a paste can tell whether its copy is still
-the newest thing on the clipboard.
+Copy writes the clipboard from here too (write(), Mac and Windows): mosaic's own copy as a type
+of its own ("mosaic", read first by a paste in any mosaic window), and for other apps the
+objects as PowerPoint's copied shapes and as a picture (PDF on a Mac, SVG, PNG), plus the text
+when only text boxes are copied. The pictures and shapes are promised, not drawn: they're drawn
+when an app asks for them (or ahead of that, in the background: app/copyout.py), so a copy stays
+instant however big. Copies made by older versions, text starting "mosaic:", still paste. On
+Linux the editor writes its own copy as that text through the web view, as before.
+
+After a copy the clipboard's change count is noted, so a paste can tell whether the editor's
+copy is still the newest thing on the clipboard.
 
 MOSAIC_FAKE_CLIPBOARD=1 swaps in a clipboard of mosaic's own (for the editor
 self-test), so tests never touch the real one.
@@ -23,10 +30,12 @@ import io
 import os
 import re
 import sys
+import threading
 import time
 from html.parser import HTMLParser
 
-PREFIX = "mosaic:"
+PREFIX = "mosaic:"   # (copies made by versions before 2026-12-01: text)
+OWN_TYPE = {"darwin": "io.github.me.mosaic.objects", "win32": "mosaic objects"}   # mosaic's own copy since
 PICTURE_KINDS = ("pdf", "svg", "png", "tiff", "jpeg")
 OFFICE_KINDS = ("slides", "shapes", "objdesc")   # PowerPoint's copied slides and shapes, and where they came from
 
@@ -203,7 +212,17 @@ class FakeClipboard:
         return {k for k, v in self.data.items() if v}
 
     def get(self, kind: str):
-        return self.data.get(kind)
+        v = self.data.get(kind)
+        if callable(v):   # (promised by a copy: drawn when first asked for)
+            v = self.data[kind] = v()
+        return v
+
+    def write(self, now: dict, later: dict) -> int:
+        """A copy: `now` {kind: bytes or text} as they are, `later` {kind: function} called
+        when the kind is first asked for."""
+        self.data = {**now, **later}
+        self.n += 1
+        return self.n
 
     def put(self, contents: dict) -> int:
         """{"text", "html", "files": [...]} as they are; picture and PowerPoint kinds as a file
@@ -232,13 +251,17 @@ class MacClipboard:
     TYPES = {"files": "public.file-url", "text": "public.utf8-plain-text", "html": "public.html", "rtf": "public.rtf",
              "pdf": "com.adobe.pdf", "png": "public.png", "tiff": "public.tiff", "jpeg": "public.jpeg",
              "slides": "com.microsoft.PowerPoint-14.0-Slides-Package", "shapes": "com.microsoft.Art--GVML-ClipFormat",
-             "objdesc": "com.microsoft.Object-Descriptor"}
+             "objdesc": "com.microsoft.Object-Descriptor", "mosaic": OWN_TYPE["darwin"]}
+    WRITE = {**TYPES, "svg": "public.svg-image"}
 
-    def __init__(self):
+    def __init__(self, name: str | None = None):
         import AppKit
         self.AppKit = AppKit
+        self.name = name   # (a pasteboard of its own, for tests: never the one the user copies to)
 
     def _pb(self):
+        if self.name:
+            return self.AppKit.NSPasteboard.pasteboardWithName_(self.name)
         return self.AppKit.NSPasteboard.generalPasteboard()
 
     def count(self) -> int:
@@ -258,6 +281,9 @@ class MacClipboard:
 
     def get(self, kind: str):
         pb, AppKit = self._pb(), self.AppKit
+        mine = _promised(kind, self.count(), self.name or "general")
+        if mine is not None:   # (drawn here, not asked of the clipboard: a promise kept to ourselves from
+            return mine()      # a thread other than the main one is a promise AppKit warns about)
         if kind == "files":
             urls = pb.readObjectsForClasses_options_([AppKit.NSURL], {AppKit.NSPasteboardURLReadingFileURLsOnlyKey: True})
             return [str(u.path()) for u in urls or []]
@@ -277,6 +303,84 @@ class MacClipboard:
         if html:
             pb.setString_forType_(html, AppKit.NSPasteboardTypeHTML)
         pb.setString_forType_(text, AppKit.NSPasteboardTypeString)
+
+    def write(self, now: dict, later: dict) -> int:
+        """A copy as one clipboard item: `now` {kind: bytes or text} written, `later` {kind:
+        function} promised, drawn when an app asks (on the main thread: the app waits, mosaic too)."""
+        import Foundation
+        pb, AppKit = self._pb(), self.AppKit
+        item = AppKit.NSPasteboardItem.alloc().init()
+        for kind, v in now.items():
+            data = v.encode("utf-8") if isinstance(v, str) else v
+            item.setData_forType_(Foundation.NSData.dataWithBytes_length_(data, len(data)), self.WRITE[kind])
+        provider = _mac_provider_class().alloc().init() if later else None
+        if provider is not None:
+            item.setDataProvider_forTypes_(provider, [self.WRITE[k] for k in later])
+        pb.clearContents()
+        pb.writeObjects_([item])
+        n = self.count()
+        _keep_promise(n, later, provider, {self.WRITE[k]: k for k in later}, self.name or "general")
+        return n
+
+
+# What the last copy promised (Mac and Windows) --------------------------------------------------
+# Kept until the next copy, so an app pasting any time later still gets it. While it's still the
+# newest thing on the clipboard, mosaic's own windows asking for one of its kinds get it drawn
+# directly (_promised), not through the clipboard.
+
+_promise: dict = {}
+LABELS = {"shapes": "PowerPoint shapes", "pdf": "PDF", "svg": "SVG", "png": "PNG"}
+
+
+def _keep_promise(count: int, later: dict, owner, by_type: dict | None, board: str = "general") -> None:
+    global _promise
+    _promise = {"count": count, "later": dict(later), "owner": owner, "by_type": by_type or {}, "board": board}
+
+
+def _promised(kind: str, count: int, board: str = "general"):
+    """The function drawing `kind` of mosaic's last copy, if that copy is still on this clipboard."""
+    p = _promise
+    return p["later"].get(kind) if p and p.get("board") == board and p.get("count") == count else None
+
+
+def _draw_promised(kind: str):
+    """A promised kind drawn for an app that asked (None if it couldn't be), said in the log."""
+    fn = _promise.get("later", {}).get(kind)
+    if fn is None:
+        return None
+    t0 = time.monotonic()
+    try:
+        data = fn()
+    except Exception as exc:   # noqa: BLE001 (the app gets nothing of this kind; the rest still pastes)
+        print(f"Copy: the {LABELS.get(kind, kind)} for another app couldn't be drawn: {exc!r}", file=sys.stderr, flush=True)
+        return None
+    print(f"Copy: another app took the {LABELS.get(kind, kind)} ({time.monotonic() - t0:.1f} s)", flush=True)
+    return data
+
+
+_provider_class = None
+
+
+def _mac_provider_class():
+    """The object AppKit asks for a promised kind when an app pastes (made once)."""
+    global _provider_class
+    if _provider_class is None:
+        import Foundation
+        import objc
+
+        class MosaicCopyProvider(Foundation.NSObject, protocols=[objc.protocolNamed("NSPasteboardItemDataProvider")]):
+            def pasteboard_item_provideDataForType_(self, pasteboard, item, t):
+                p = _promise
+                kind = p.get("by_type", {}).get(str(t)) if p.get("owner") is self else None
+                data = _draw_promised(kind) if kind else None
+                if data:
+                    item.setData_forType_(Foundation.NSData.dataWithBytes_length_(data, len(data)), t)
+
+            def pasteboardFinishedWithDataProvider_(self, pasteboard):
+                pass   # (the promise is kept until the next copy replaces it)
+
+        _provider_class = MosaicCopyProvider
+    return _provider_class
 
 
 def put_text(cb, text: str, html: str | None = None) -> bool:
@@ -316,7 +420,7 @@ def paragraphs_from_rtf(data: bytes) -> list[list[dict]] | None:
 class WindowsClipboard:
     CF_UNICODETEXT, CF_HDROP, CF_DIB, CF_DIBV5 = 13, 15, 8, 17
     NAMES = {"html": "HTML Format", "png": "PNG", "svg": "image/svg+xml", "slides": "PowerPoint 14.0 Slides Package",
-             "shapes": "Art::GVML ClipFormat", "objdesc": "Object Descriptor"}
+             "shapes": "Art::GVML ClipFormat", "objdesc": "Object Descriptor", "mosaic": OWN_TYPE["win32"]}
 
     def __init__(self):
         import ctypes
@@ -369,6 +473,9 @@ class WindowsClipboard:
             self.kernel32.GlobalUnlock(h)
 
     def get(self, kind: str):
+        mine = _promised(kind, self.count())
+        if mine is not None:   # (mosaic's own copy: drawn here rather than by its owner window)
+            return mine()
         if kind == "png" and not self.user32.IsClipboardFormatAvailable(self.formats["png"]):
             # A bitmap (what most programs copy): Pillow reads it and makes a PNG
             from PIL import ImageGrab
@@ -404,7 +511,206 @@ class WindowsClipboard:
             return data.decode("utf-16-le", "replace").split("\x00", 1)[0]
         if kind == "html":
             return cf_html_fragment(data.split(b"\x00", 1)[0])
-        return data.rstrip(b"\x00") if kind == "svg" else data
+        return data.rstrip(b"\x00") if kind in ("svg", "mosaic") else data
+
+    def write(self, now: dict, later: dict) -> int:
+        """A copy: `now` {kind: bytes or text} written, `later` {kind: function} promised and drawn
+        when a program pastes (by mosaic's own clipboard window, _WinOwner). Windows has no
+        standard PDF format, so the PDF isn't offered; the PNG goes as a bitmap too (CF_DIBV5),
+        for programs that don't read PNG."""
+        fmts_now = {}
+        for kind, v in now.items():
+            if kind == "text":
+                fmts_now[self.CF_UNICODETEXT] = v.encode("utf-16-le") + b"\x00\x00"
+            elif kind in self.formats:
+                fmts_now[self.formats[kind]] = v.encode("utf-8") if isinstance(v, str) else v
+        fmts_later = {self.formats[k]: (lambda k=k: _draw_promised(k)) for k in later if k in self.formats}
+        if "png" in later:
+            fmts_later[self.CF_DIBV5] = lambda: dibv5_of_png(_draw_promised("png"))
+        owner = _win_owner(self)
+        n = owner.write(fmts_now, fmts_later)
+        _keep_promise(n, later, owner, None)
+        return n
+
+
+def dibv5_of_png(png: bytes | None) -> bytes | None:
+    """A PNG as a Windows bitmap with transparency (CF_DIBV5: a BITMAPV5HEADER, then 32-bit BGRA
+    rows from the bottom up), its resolution kept."""
+    if not png:
+        return None
+    import struct
+    from PIL import Image
+    with Image.open(io.BytesIO(png)) as im:
+        dpi = float((im.info.get("dpi") or (96, 96))[0]) or 96.0
+        im = im.convert("RGBA")
+        w, h = im.size
+        pixels = im.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes("raw", "BGRA")
+    ppm = int(round(dpi / 0.0254))
+    header = struct.pack("<IiiHHIIiiII", 124, w, h, 1, 32, 3, len(pixels), ppm, ppm, 0, 0)   # (3: BI_BITFIELDS)
+    header += struct.pack("<IIII", 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)            # R, G, B, A masks
+    header += struct.pack("<I", 0x73524742) + b"\x00" * 48                                     # sRGB ("sRGB"), no endpoints or gamma
+    header += struct.pack("<IIII", 4, 0, 0, 0)                                                 # LCS_GM_IMAGES, no profile
+    return header + pixels
+
+
+class _WinOwner:
+    """mosaic's own hidden window (message-only, in a thread of its own) that owns its copies on
+    the Windows clipboard: it writes a copy, draws each promised format when a program pastes
+    (WM_RENDERFORMAT), and all of them still promised when mosaic quits (WM_RENDERALLFORMATS),
+    so a copy outlives mosaic as the clipboard's copies do."""
+
+    WM_CLOSE, WM_RENDERFORMAT, WM_RENDERALLFORMATS, WM_DESTROYCLIPBOARD, WM_APP = 0x0010, 0x0305, 0x0306, 0x0307, 0x8000
+    GMEM_MOVEABLE = 0x0002
+
+    def __init__(self, wc: "WindowsClipboard"):
+        import ctypes
+        from ctypes import wintypes
+        self.ctypes = ctypes
+        self.wc = wc
+        u, k = wc.user32, wc.kernel32
+        LRESULT = ctypes.c_ssize_t
+        self.WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        u.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u.DefWindowProcW.restype = LRESULT
+        u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u.SendMessageW.restype = LRESULT
+        u.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int, ctypes.c_int,
+                                      ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+        u.CreateWindowExW.restype = wintypes.HWND
+        u.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+        u.GetMessageW.restype = wintypes.BOOL
+        u.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        u.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        u.DispatchMessageW.restype = LRESULT
+        u.EmptyClipboard.argtypes, u.EmptyClipboard.restype = [], wintypes.BOOL
+        u.SetClipboardData.argtypes, u.SetClipboardData.restype = [wintypes.UINT, wintypes.HANDLE], wintypes.HANDLE
+        u.GetClipboardOwner.argtypes, u.GetClipboardOwner.restype = [], wintypes.HWND
+        u.DestroyWindow.argtypes, u.DestroyWindow.restype = [wintypes.HWND], wintypes.BOOL
+        k.GlobalAlloc.argtypes, k.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], wintypes.HGLOBAL
+        k.GlobalFree.argtypes, k.GlobalFree.restype = [wintypes.HGLOBAL], wintypes.HGLOBAL
+        k.GetModuleHandleW.argtypes, k.GetModuleHandleW.restype = [wintypes.LPCWSTR], wintypes.HMODULE
+
+        class WNDCLASSW(ctypes.Structure):
+            _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", self.WNDPROC), ("cbClsExtra", ctypes.c_int),
+                        ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+                        ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH), ("lpszMenuName", wintypes.LPCWSTR),
+                        ("lpszClassName", wintypes.LPCWSTR)]
+        self.WNDCLASSW = WNDCLASSW
+        self.u, self.k = u, k
+        self.hwnd = None
+        self.pending: dict = {}    # format -> function, promised and not yet drawn
+        self._job = None
+        self._result = None
+        self.ready = threading.Event()
+        threading.Thread(target=self._run, name="mosaic-clipboard", daemon=True).start()
+        if not self.ready.wait(5) or not self.hwnd:
+            raise OSError("mosaic's clipboard window couldn't be made")
+        import atexit
+        atexit.register(self.close)
+
+    def _run(self) -> None:
+        ctypes, u, k = self.ctypes, self.u, self.k
+        from ctypes import wintypes
+        self._proc = self.WNDPROC(self._wndproc)   # (kept: Windows calls it for as long as the window lives)
+        inst = k.GetModuleHandleW(None)
+        name = f"mosaicClipboardOwner{id(self)}"   # (a class of its own: a class keeps the first window's procedure)
+        wc = self.WNDCLASSW(lpfnWndProc=self._proc, hInstance=inst, lpszClassName=name)
+        u.RegisterClassW(ctypes.byref(wc))
+        self.hwnd = u.CreateWindowExW(0, name, "mosaic clipboard", 0, 0, 0, 0, 0,
+                                      wintypes.HWND(-3), None, inst, None)   # (HWND_MESSAGE: never shown)
+        self.ready.set()
+        msg = wintypes.MSG()
+        while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            u.TranslateMessage(ctypes.byref(msg))
+            u.DispatchMessageW(ctypes.byref(msg))
+
+    def _set(self, fmt: int, data: bytes | None) -> None:
+        if not data:
+            return
+        ctypes, u, k = self.ctypes, self.u, self.k
+        h = k.GlobalAlloc(self.GMEM_MOVEABLE, len(data))
+        if not h:
+            return
+        p = k.GlobalLock(h)
+        ctypes.memmove(p, data, len(data))
+        k.GlobalUnlock(h)
+        if not u.SetClipboardData(fmt, h):
+            k.GlobalFree(h)
+
+    def _render(self, fmt: int) -> None:
+        fn = self.pending.pop(fmt, None)
+        if fn is not None:
+            try:
+                self._set(fmt, fn())
+            except Exception as exc:   # noqa: BLE001
+                print(f"Copy: a clipboard format couldn't be drawn: {exc!r}", file=sys.stderr, flush=True)
+
+    def _wndproc(self, hwnd, msg, wparam, lparam):
+        u = self.u
+        if msg == self.WM_APP:   # a copy to write (write(), from another thread)
+            self._write()
+            return 0
+        if msg == self.WM_RENDERFORMAT:   # a program pasting: the clipboard is open, just set it
+            self._render(int(wparam))
+            return 0
+        if msg == self.WM_RENDERALLFORMATS:   # mosaic quitting while its copy is still the newest
+            if u.OpenClipboard(hwnd):
+                try:
+                    if u.GetClipboardOwner() == hwnd:
+                        for fmt in list(self.pending):
+                            self._render(fmt)
+                finally:
+                    u.CloseClipboard()
+            return 0
+        if msg == self.WM_DESTROYCLIPBOARD:   # another copy replaced ours
+            self.pending = {}
+            return 0
+        return u.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    def _write(self) -> None:
+        now, later = self._job
+        u = self.u
+        self._result = None
+        for _ in range(50):   # (another program may have it open for a moment)
+            if u.OpenClipboard(self.hwnd):
+                break
+            time.sleep(0.01)
+        else:
+            return
+        try:
+            u.EmptyClipboard()
+            for fmt, data in now.items():
+                self._set(fmt, data)
+            for fmt in later:
+                u.SetClipboardData(fmt, None)   # (promised: WM_RENDERFORMAT when a program pastes)
+            self.pending = dict(later)
+        finally:
+            u.CloseClipboard()
+        self._result = self.wc.count()
+
+    def write(self, now: dict, later: dict) -> int:
+        """Write a copy (through the window's own thread); the clipboard's change count after it."""
+        self._job = (now, later)
+        self.u.SendMessageW(self.hwnd, self.WM_APP, 0, 0)
+        if self._result is None:
+            raise OSError("the clipboard is in use by another program")
+        return self._result
+
+    def close(self) -> None:
+        """mosaic quitting: the window closes, drawing what's still promised first."""
+        if self.hwnd:
+            self.u.SendMessageW(self.hwnd, self.WM_CLOSE, 0, 0)
+            self.hwnd = None
+
+
+_owner: _WinOwner | None = None
+
+
+def _win_owner(wc: WindowsClipboard) -> _WinOwner:
+    global _owner
+    if _owner is None or not _owner.hwnd:
+        _owner = _WinOwner(wc)
+    return _owner
 
 
 class LinuxClipboard:
@@ -566,13 +872,16 @@ def plan(cb, mode: str = "auto", own_count: int | None = None) -> tuple[str, obj
     else mosaic objects copied in another document; else slides or shapes copied in
     PowerPoint ({"data", "source": the deck they came from, if known}); else text, or a picture
     where there's no text (or only a link to the picture). mode "picture" pastes the picture even
-    with text, slides or shapes.
+    with text, slides or shapes, and the picture of objects copied in mosaic (its copies offer one).
     """
     if cb is None:
         return "unavailable", None
-    if own_count is not None and cb.count() == own_count:
+    if own_count is not None and cb.count() == own_count and mode != "picture":
         return "own", None
     have = cb.available()
+    own = cb.get("mosaic") if "mosaic" in have and mode != "picture" else None
+    if own:   # (copied in another mosaic window: its objects, whatever else it offers other apps)
+        return "objects", own.decode("utf-8", "replace").rstrip("\x00") if isinstance(own, bytes) else own
     if "files" in have:
         files = [f for f in cb.get("files") or [] if os.path.isfile(f)]
         if files:
@@ -610,6 +919,6 @@ def kinds(cb, own_count: int | None = None) -> dict:
     pictures = bool(have & set(PICTURE_KINDS))
     # "text": a plain paste makes a text box (so "Paste as picture" is worth offering)
     return {"available": True, "own": False, "files": "files" in have,
-            "objects": bool(text and text.startswith(PREFIX)), "slides": "slides" in have, "shapes": "shapes" in have,
+            "objects": "mosaic" in have or bool(text and text.startswith(PREFIX)), "slides": "slides" in have, "shapes": "shapes" in have,
             "text": bool(text and text.strip() and not _just_a_link(text)) or ("html" in have and not pictures and not text),
             "picture": pictures}
