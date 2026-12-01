@@ -4043,7 +4043,7 @@ async function historyChecks(app, out) {
     check(samePath(store.path, copyPath) && copyId && copyId !== ident && store.items().length === 1 && !document.querySelector("dialog[open]")
       && copied.entries.some((e) => e.id === namedId),
     "Open as Copy writes the checkpoint out as a figure with an id of its own, its history carried, and opens it",
-    `${store.path} ${copyId} ${JSON.stringify(copied.entries.map((e) => e.note || e.kind))}`);
+    `${store.path} ${copyId} ${copied.entries.length} ${copied.entries.some((e) => e.id === namedId)} ${panels.lastMessage || ""}`);
 
     // Off again: Save Checkpoint offers to turn it on (here: on), Browse Versions comes back when off
     await app.historyCall("set_settings", { changes: { enabled: false } });

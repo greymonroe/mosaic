@@ -1398,7 +1398,7 @@ export const panels = {
         openCopy: (entry) => app.historyOpenCopy(entry),
         confirm: (title, text) => this.confirm(title, text),
         ask: (title, prompt, value, placeholder) => this.askText(title, prompt, value, placeholder),
-        message: (title, text) => this.message(title, text),
+        message: (title, text) => this.tell(title, text),
         close: () => dlg?.close(),
       });
       body.append(panel.el);
@@ -1415,7 +1415,7 @@ export const panels = {
       appName: "mosaic",
       call: (action, payload) => app.historyCall(action, payload),
       confirm: (title, text) => this.confirm(title, text),
-      message: (title, text) => this.message(title, text),
+      message: (title, text) => this.tell(title, text),
     });
     return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el);
   },
@@ -1474,7 +1474,8 @@ export const panels = {
     });
   },
   // Something to tell the person, in a dialog; resolves when it's closed (the self-test: at once, noted)
-  message(title, text) {
+  // (not message(): this.message is the status bar's live line, buildStatus)
+  tell(title, text) {
     if (this.app.autoConfirm) {
       this.lastMessage = `${title}: ${text}`;
       announce(text);

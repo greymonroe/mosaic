@@ -31,13 +31,30 @@ HOUR, DAY = 3600, 86400
 
 # Small files ------------------------------------------------------------------------------------
 
+REPLACE_WAIT = 2.0   # s a move into place is tried again on Windows while the file is open elsewhere
+
+
+def replace(src: str, dest: str, wait: float = REPLACE_WAIT) -> None:
+    """os.replace, tried again for up to `wait` seconds when Windows refuses it because someone
+    (another thread reading it, a virus scanner, the search indexer) has dest open just then."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            os.replace(src, dest)
+            return
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
+
+
 def write_json(path: str, data, indent: int | None = None) -> None:
     """A JSON file written beside itself first, then moved into place (never half a file)."""
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=indent)
-        os.replace(tmp, path)
+        replace(tmp, path)
     except BaseException:
         try:
             os.remove(tmp)

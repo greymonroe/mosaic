@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "9078dc4",
+ "commit": "7d7ba51",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "citation.py": "e5baf5a6ca054f9416c95433599034b6f63af225f962c5faa62a5c58a329916a",
@@ -14,7 +14,7 @@
   "fakelibrary.py": "3211ae4e659b895b5e03609cb2abf2bb6e933b3aad963a2ae4a737491a76d278",
   "glass.py": "2bb66a44fee7ac5e01143d1d06ead475d83f690f1c97d2e419c23a8904f1fabe",
   "guidelines.py": "e95e4702aa7dab7853910c0328c502676aa12942a42bd93eaf7004706e22ea1d",
-  "history.py": "9ebf6a69122af53f45b08b98bada42c38b05d91fcc6f3f33a0491b5626ad2fe0",
+  "history.py": "51e6a068bd3c7c0d805e85209a30cfa2c2cbd660bd2080333da5db52802a5531",
   "historyimport.py": "0682a04f696da30b7984df6b306e14024f3bfc97af68c0a2410397d0d67a982f",
   "historyservice.py": "7d139425b5a1e6e366f34423c96b6fb22f11367e3512bf79019c3ef6a24f3760",
   "installcheck.py": "c4f719d53eba847217a3a567ec457452b2f647a7f394bdb7155b7f68b740e4e2",
@@ -22,7 +22,7 @@
   "journalfile.py": "e48e80c061006de77149b8ed12f14a9dae93e09b8ae886f4badb9e9cc9de59dc",
   "journallibrary.py": "5447414fde407a04ac7aa98085e1d9099d6ffa328e0759bfb3cd293be7f75036",
   "journals.py": "29e79bc8d19b54907f44f819600e8cf87f4c12677e3838be3358ca3010a37989",
-  "kept.py": "084b8e46999a16bbdbe1aa0a0d7cbed177ae5d4830070990240603e7a2bdfcf0",
+  "kept.py": "c4b5979cb7006b579d43834727999c0ef7f2da28b468cb1303a27d9074d26650",
   "oslock.py": "6c362ca83197458df3b23ae5b72c13e48fcf90ddd52500e5c1006be7ee33522e",
   "packaging.py": "653d28d7fe8c266662206832bdea10a23236a83ed6f6c70cfbf4572bb7381850",
   "platform.py": "32dde2d6987ce1c2c84c21344ed9da446422b19d083355c157c364c4cf288dec",

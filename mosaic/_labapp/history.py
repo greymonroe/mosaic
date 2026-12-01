@@ -221,9 +221,22 @@ class Store:
         return os.path.join(self.root, "documents", doc + ".json")
 
     def record(self, doc: str) -> dict | None:
-        """A document's record, or None if the store has never seen it."""
-        got = _kept.read_json(self._record_path(doc))
-        return got if isinstance(got, dict) else None
+        """A document's record, or None if the store has never seen it. One that's there but can't
+        be read just now (on Windows, while it's being replaced) is tried again, never taken for
+        none: that would start the document's record afresh, without its names and versions."""
+        path = self._record_path(doc)
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    got = json.load(fh)
+                return got if isinstance(got, dict) else None
+            except FileNotFoundError:
+                return None
+            except (PermissionError, ValueError) as exc:
+                if time.monotonic() > deadline:
+                    raise HistoryError("The history of this document can't be read just now; try again.") from exc
+                time.sleep(0.02)
 
     def _save_record(self, rec: dict) -> None:
         os.makedirs(os.path.join(self.root, "documents"), exist_ok=True)
@@ -246,8 +259,8 @@ class Store:
         folder = os.path.join(self.root, "documents")
         out = []
         for n in os.listdir(folder) if os.path.isdir(folder) else []:
-            if n.endswith(".json"):
-                rec = _kept.read_json(os.path.join(folder, n))
+            if n.endswith(".json") and _ID_RE.fullmatch(n[:-5]):
+                rec = self.record(n[:-5])
                 if isinstance(rec, dict) and rec.get("id"):
                     out.append(rec)
         out.sort(key=lambda r: r.get("created") or 0, reverse=True)
