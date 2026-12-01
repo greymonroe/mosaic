@@ -140,6 +140,21 @@ pre-export check says so.
     and Transform Again do; groups have no resize handles). Lines keep their points in Arrange;
     area fills have none; scale bars have X, Y and Rotation (their size comes from their picture's
     scale). Several objects selected show no size.
+  - *Groups and several objects resized together (2026-12-01, Matthew's choices; reverses "no
+    resize handles" and "several show no size" above):* eight handles round a group, or round
+    several selected objects (`canvas.boxHandles`, level and upright on the page), drag as one
+    (`boxResizeTo`): corners keep proportions (Shift lets go), sides stretch one way, pictures
+    too, Option from the middle, never past the other side. `scaleTogether` scales about a point
+    of their outline without lines' half widths (`shapeBox`), so the side held still stays put
+    exactly; a turned object's own sides grow by how much the stretch lengthens them; a grid
+    layout's origin and gaps scale too. Text sizes and line widths stay unless the setting
+    `scale_text_lines` (Scale text and lines: a small button beside Match size so the Arrange tab
+    stays one row in WebKit at 1440 px, with ribbon groups' padding 0.3 → 0.2 rem for room; a box
+    under Width and Height; View menu; Settings) is on, then `scaleLooks` scales them by the mean
+    of the two ways (text sizes, margins and spacing, line/outline/border widths, brackets' and
+    scale bars' sizes). Several objects get their outline's X, Y, Width and Height; typed sizes
+    come out exact (`sizeFactor`: lines' half widths don't grow). Transform Again repeats a
+    together-resize about the next selection's outline (`together` in the note).
   - *Dash spacing and dash pictures (2026-11-10, Matthew's choices):* `stroke.dash_spacing`
     scales a dash style's gaps (dash_pattern in geometry.py; the dashes keep their length), shown
     as a percentage in the Line section; PowerPoint gets a custDash. The Dash menu's pictures are

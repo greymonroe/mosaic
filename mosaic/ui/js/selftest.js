@@ -2302,6 +2302,198 @@ async function sizeStripChecks(app) {
   store.select([]);
 }
 
+// A group, or several objects, resized together (asked 1 Dec 2026): eight handles round them all;
+// a corner keeps their proportions (Shift lets go), a side stretches them one way, Option from the
+// middle, Escape puts them back. Text sizes and line widths stay unless Scale text and lines is
+// on (the Arrange tab's switch). Several objects get X, Y, width and height too; Transform Again
+// repeats a resize on the next selection as one
+async function groupResizeChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  const textBox = (id, x, y, w, hh) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, w, hh], rot: 0, stroke: null, fill: null,
+    text: { paragraphs: [{ align: "l", runs: [{ t: "Label", font: "Helvetica", size: 6, bold: false, italic: false, color: "#000000" }] }],
+      insets: [2, 1, 2, 1], wrap: false, anchor: "t", autofit: "none" } });
+  const lineAt = (id, pts, width = 1) => ({ id, type: "line", points: pts, arrow_start: null, arrow_end: null,
+    stroke: { color: "#000000", width, dash: "solid", cap: "flat", join: "miter", opacity: 1 } });
+  store.update("Objects", (doc) => {
+    doc.pages[store.pageIndex].items.push(
+      { id: "gzG", type: "group", items: [gRectFor("gzA", 100, 100, 100, 50), textBox("gzT", 100, 160, 60, 20), lineAt("gzL", [[100, 200], [200, 200]])] },
+      gRectFor("gzM", 100, 300, 100, 50), { ...gRectFor("gzR", 250, 300, 40, 20), rot: 90 },
+      { id: "gzGrid", type: "group", grid: { cols: 2, gap: [10, 10], origin: [100, 500], order: ["gzC1", "gzC2"] },
+        items: [gRectFor("gzC1", 100, 500, 40, 40), gRectFor("gzC2", 150, 500, 40, 40)] },
+      gRectFor("gzP1", 100, 650, 40, 40), gRectFor("gzP2", 150, 650, 40, 40));
+  }, { select: [] });
+  await app.savePrefs({ scale_text_lines: false });
+  await settle();
+  const fr = (id) => store.item(id)?.frame || findDeep(store.items(), id)?.frame;
+  const it = (id) => findDeep(store.items(), id);
+  const same = (a, b, tol = 0.05) => a && b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < tol);
+  const handles = () => (store.selection.length > 1 ? canvas.boxHandles(store.selected()) : canvas.handlesFor(store.selected()[0]))
+    .filter((hd) => hd.kind === "resize");
+  // A handle dragged by (dx, dy) points on the page, as a person would
+  const dragHandle = async (dir, dx, dy, opts = {}, { finish = true } = {}) => {
+    const hd = handles().find((x) => x.dir === dir), r = canvas.stage.getBoundingClientRect();
+    if (!hd) return false;
+    const a = [hd.at[0] + r.left, hd.at[1] + r.top], b = [a[0] + dx * canvas.k, a[1] + dy * canvas.k];
+    pointer("pointerdown", a, opts);
+    for (let i = 1; i <= 6; i++) pointer("pointermove", [a[0] + ((b[0] - a[0]) * i) / 6, a[1] + ((b[1] - a[1]) * i) / 6], opts);
+    if (finish) pointer("pointerup", b, opts);
+    await settle();
+    return true;
+  };
+  const undo = async () => { store.undo(); await settle(); };
+
+  // 1. A group has eight handles, drawn round it, and a corner keeps its proportions; text sizes and line widths stay
+  store.select(["gzG"]);
+  await settle();
+  check(handles().length === 8 && canvas.overlay.querySelectorAll("rect.handle.resize").length === 8,
+    "a selected group has eight resize handles round it", `${handles().length} handles`);
+  await dragHandle("se", 50, 50);
+  check(same(fr("gzA"), [100, 100, 150, 75]) && same(fr("gzT"), [100, 190, 90, 30]) && same(it("gzL").points.flat(), [100, 250, 250, 250])
+    && it("gzT").text.paragraphs[0].runs[0].size === 6 && it("gzL").stroke.width === 1 && it("gzA").stroke.width === 1
+    && same(it("gzT").text.insets, [2, 1, 2, 1]),
+  "dragging a group's corner scales everything in it from the other corner, keeping its proportions; text sizes and line widths stay",
+  `${JSON.stringify(fr("gzA"))} ${JSON.stringify(fr("gzT"))} ${JSON.stringify(it("gzL").points)} size ${it("gzT").text.paragraphs[0].runs[0].size}`);
+  await undo();
+  check(same(fr("gzA"), [100, 100, 100, 50]), "one undo puts the group back", JSON.stringify(fr("gzA")));
+  // 2. Shift lets a corner go out of proportion; a side stretches one way; Option from the middle
+  await dragHandle("se", 50, 0, { shiftKey: true });
+  check(same(fr("gzA"), [100, 100, 150, 50]) && same(fr("gzT"), [100, 160, 90, 20]),
+    "Shift on a group's corner stretches it out of proportion", `${JSON.stringify(fr("gzA"))} ${JSON.stringify(fr("gzT"))}`);
+  await undo();
+  await dragHandle("e", 100, 0);
+  check(same(fr("gzA"), [100, 100, 200, 50]) && same(fr("gzT"), [100, 160, 120, 20]) && same(it("gzL").points.flat(), [100, 200, 300, 200]),
+    "a group's side handle stretches everything in it one way", `${JSON.stringify(fr("gzA"))} ${JSON.stringify(it("gzL").points)}`);
+  await undo();
+  await dragHandle("e", 50, 0, { altKey: true });
+  check(same(fr("gzA"), [50, 100, 200, 50]), "Option resizes a group from its middle", JSON.stringify(fr("gzA")));
+  await undo();
+  // 3. Escape mid-drag puts it back
+  await dragHandle("se", 80, 80, {}, { finish: false });
+  const mid = fr("gzA").slice();
+  key("Escape");
+  pointer("pointerup", [0, 0]);
+  await settle();
+  check(mid[2] > 150 && same(fr("gzA"), [100, 100, 100, 50]), "Escape during a group resize puts it back", `${JSON.stringify(mid)} then ${JSON.stringify(fr("gzA"))}`);
+  // 4. The switch: text sizes and line widths (and text margins) scale too, by the drag
+  const btn = document.querySelector('#rpanel-arrange [data-pref="scale_text_lines"]');
+  check(btn && btn.getAttribute("aria-pressed") === "false", "the Arrange tab has a Scale text and lines switch, off to start", btn?.outerHTML.slice(0, 80));
+  btn?.click();
+  await until(() => app.prefs.scale_text_lines === true);
+  await settle();
+  check(btn?.getAttribute("aria-pressed") === "true", "clicking it turns it on");
+  inspector.render();
+  const panelBox = () => fieldByLabel("Scale text and lines");
+  check(/scale with them/.test(document.querySelector("#inspector .insp-strip .hint")?.textContent || "") && panelBox()?.checked === true,
+    "the group's Width and Height say text sizes and line widths now scale with it, its Scale text and lines box ticked",
+    document.querySelector("#inspector .insp-strip .hint")?.textContent);
+  await dragHandle("se", 100, 100);
+  check(same(fr("gzA"), [100, 100, 200, 100]) && it("gzT").text.paragraphs[0].runs[0].size === 12 && it("gzL").stroke.width === 2
+    && it("gzA").stroke.width === 2 && same(it("gzT").text.insets, [4, 2, 4, 2]),
+  "with the switch on, a group's text sizes, line widths and text margins scale with it",
+  `size ${it("gzT").text.paragraphs[0].runs[0].size}, line ${it("gzL").stroke.width}, insets ${it("gzT").text.insets}`);
+  await undo();
+  // The group's typed width follows the switch too
+  const u = app.prefs.units || "cm", field = (k) => document.querySelector(`#inspector .insp-strip [data-bind="${k}"]`);
+  const type = async (k, pt) => {
+    inspector.render();
+    const f = field(k);
+    if (!f) return;
+    f.value = String(toUnit(pt, u));
+    f.dispatchEvent(new Event("change"));
+    await settle();
+    inspector.render();
+  };
+  await type("w", 101 * 2);   // (its outline is 101 pt wide: the line's half widths stick out each side)
+  const wide = itemsBBox([it("gzG")]);
+  check(near(wide[2] - wide[0], 202, 0.02) && it("gzT").text.paragraphs[0].runs[0].size === 12,
+    "a group's typed width scales its text and lines too while the switch is on, and comes out exactly as typed", `${wide} size ${it("gzT").text.paragraphs[0].runs[0].size}`);
+  await undo();
+  panelBox()?.click();   // (the properties panel's box turns it off, as the Arrange tab's button would)
+  await until(() => app.prefs.scale_text_lines === false);
+  await settle();
+  check(btn?.getAttribute("aria-pressed") === "false" && panelBox()?.checked === false,
+    "the properties panel's Scale text and lines box turns the switch off (the Arrange tab's button too)", btn?.getAttribute("aria-pressed"));
+  await type("w", 151);
+  const wide2 = itemsBBox([it("gzG")]);
+  check(near(wide2[2] - wide2[0], 151, 0.02) && near(wide2[0], 99.5, 0.02) && it("gzT").text.paragraphs[0].runs[0].size === 6,
+    "with it off, a typed width comes out exactly as typed (line widths kept), its left edge where it was", `${wide2}`);
+  await undo();
+
+  // 5. Several objects: handles round them all; a side stretches them, a turned one along its own sides
+  store.select(["gzM", "gzR"]);
+  await settle();
+  check(handles().length === 8 && canvas.overlay.querySelectorAll("rect.handle.resize").length === 8,
+    "several selected objects have eight resize handles round them all", `${handles().length}`);
+  await dragHandle("e", 180, 0);
+  check(same(fr("gzM"), [100, 300, 200, 50]) && same(fr("gzR"), [420, 290, 40, 40]),
+    "a side handle stretches several objects together from the other side (a quarter-turned one along its own sides)",
+    `${JSON.stringify(fr("gzM"))} ${JSON.stringify(fr("gzR"))}`);
+  await undo();
+  await dragHandle("se", 90, 0);   // (their outline is 180 x 60: a corner keeps proportions, so 1.5 times)
+  check(same(fr("gzM"), [100, 305, 150, 75]) && same(fr("gzR"), [325, 305, 60, 30]),
+    "a corner keeps several objects' proportions, the other corner staying put", `${JSON.stringify(fr("gzM"))} ${JSON.stringify(fr("gzR"))}`);
+  await undo();
+  // 6. Their X, Y, width and height: typed, they move and resize together
+  inspector.render();
+  check(field("x") && field("w") && near(Number(field("w").value), Number(toUnit(180, u).toFixed(3)), 0.01) && panelBox(),
+    "several objects show their outline's X, Y, width and height, and the Scale text and lines box", field("w")?.value);
+  await type("w", 360);
+  check(same(fr("gzM"), [100, 310, 200, 100]) && same(fr("gzR"), [400, 310, 80, 40]),
+    "a width typed for several objects resizes them together from their top-left corner, keeping their proportions",
+    `${JSON.stringify(fr("gzM"))} ${JSON.stringify(fr("gzR"))}`);
+  await type("x", 120);
+  check(near(itemsBBox(store.selected())[0], 120, 0.02) && near(fr("gzM")[0], 120, 0.02), "a typed X moves them together", `${itemsBBox(store.selected())}`);
+  await undo();
+  await undo();
+  check(same(fr("gzM"), [100, 300, 100, 50]), "two undos put them back", JSON.stringify(fr("gzM")));
+  store.select(["gzM"]);
+  await settle();
+  check(!panelBox(), "one shape has no Scale text and lines box");
+  store.select(["gzM", "gzR"]);
+  await settle();
+  // Transform Again repeats a resize on the next selection as one: the same factors about the same side
+  await dragHandle("e", 180, 0);
+  store.select(["gzP1", "gzP2"]);
+  await settle();
+  app.run("transformAgain");
+  await settle();
+  check(same(fr("gzP1"), [100, 650, 80, 40]) && same(fr("gzP2"), [200, 650, 80, 40]),
+    "Transform Again resizes the next selection together, as the drag did", `${JSON.stringify(fr("gzP1"))} ${JSON.stringify(fr("gzP2"))}`);
+  await undo();
+  // 7. A grid layout's gaps stretch with it, so it comes out the size dragged
+  store.select(["gzGrid"]);
+  await settle();
+  await dragHandle("e", 90, 0);
+  const gb = itemsBBox([it("gzGrid")]);
+  check(same(fr("gzC1"), [100, 500, 80, 40]) && same(fr("gzC2"), [200, 500, 80, 40]) && near(gb[2], 280, 0.05) && same(it("gzGrid").grid.gap, [20, 10]),
+    "a grid layout stretched by its side keeps its cells in step, its gap stretched too", `${JSON.stringify(fr("gzC1"))} ${JSON.stringify(fr("gzC2"))} gap ${it("gzGrid").grid.gap}`);
+  // 8. A picture grouped with its scale bar: twice the size, the bar shows the same real length
+  // (twice as long on the page), as thick as it was, the same distance in from the corner
+  const plot = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="120pt" viewBox="0 0 200 120">'
+    + '<rect x="0" y="0" width="200" height="120" fill="#223344"/></svg>');
+  const path = await rpc("selftest_scratch", "groupresize_plot.svg", plot);
+  await app.placeFiles([path], [320, 400], false);
+  const picId = store.items().find((x) => x.type === "picture")?.id;
+  if (!picId) return log(false, "a picture is placed for the group resize", path);
+  app.setPictureScale(picId, 0.5, "µm", "typed");
+  app.addScaleBar(picId);
+  const barId = store.selected()[0]?.id;
+  await settle();
+  const right = () => fr(picId)[0] + fr(picId)[2] - (fr(barId)[0] + fr(barId)[2]);
+  const [bw, gap] = [fr(barId)[2], right()];
+  store.select([picId, barId]);
+  app.run("group");
+  await settle();
+  const [px, py, pw, ph] = fr(picId);
+  await dragHandle("se", pw, ph);
+  check(same(fr(picId), [px, py, 2 * pw, 2 * ph]) && near(fr(barId)[2], 2 * bw, 0.05) && near(right(), gap, 0.05) && it(barId).thickness === 2,
+    "a picture and its scale bar resized together: the bar keeps its real length, its thickness and its place by the corner",
+    `${JSON.stringify(fr(picId))} bar ${fr(barId)[2]} (was ${bw}), ${right()} in (was ${gap})`);
+  store.select([]);
+}
+
 // Typing in a duplicated text box, then double-clicking in it to highlight words: what's typed
 // stays (the canvas's double-click started typing in the box again, from its text before)
 async function dupTypeChecks(app) {
@@ -5287,6 +5479,7 @@ export async function run(app, params) {
     if (params.get("only") === "refresh") { await refreshAllChecks(app); throw ONLY; }
     if (params.get("only") === "arrangetab") { await arrangeTabChecks(app); throw ONLY; }
     if (params.get("only") === "sizestrip") { await sizeStripChecks(app); throw ONLY; }
+    if (params.get("only") === "groupresize") { await groupResizeChecks(app); throw ONLY; }
     if (params.get("only") === "angles") { await angleChecks(app); throw ONLY; }
     if (params.get("only") === "editanchor") { await editAnchorChecks(); throw ONLY; }
     if (params.get("only") === "duptype") { await dupTypeChecks(app); throw ONLY; }
@@ -6575,6 +6768,7 @@ export async function run(app, params) {
     await refreshAllChecks(app);
     await arrangeTabChecks(app);
     await sizeStripChecks(app);
+    await groupResizeChecks(app);
     await angleChecks(app);
     await editAnchorChecks();
     await dupTypeChecks(app);

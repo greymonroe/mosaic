@@ -66,7 +66,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ribbon-panels { display: grid; }
 .ribbon-panels > .ribbon-panel { grid-area: 1 / 1; }
 .ribbon-panel[hidden] { display: flex; visibility: hidden; }
-.rgroup { display: flex; flex-direction: column; align-items: center; padding: 0 0.3rem; border-right: 1px solid var(--line); }
+/* (0.2rem a side, from 0.3rem on 1 Dec 2026, so the Arrange tab stays one row with Scale text and lines beside Match size) */
+.rgroup { display: flex; flex-direction: column; align-items: center; padding: 0 0.2rem; border-right: 1px solid var(--line); }
 .rgroup:last-child { border-right: none; }
 .rgroup-items { display: flex; align-items: stretch; gap: 0.1rem; flex: 1; }
 .rgroup-label { font-size: 0.7rem; color: var(--muted); margin-top: 0.1rem; white-space: nowrap; }

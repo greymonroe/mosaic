@@ -282,6 +282,11 @@ Matthew's choices are in brackets.
       picture selected (or a click picks one); a drag draws the bar level or upright (Shift: any
       angle), a round length (⌘: as dragged); a picture without a scale is measured as it's
       drawn; imperial units (in, ft, yd, mi), a bar's unit list converting exactly [Matthew's choices]
+- [x] Groups and several objects resized together (asked 2026-12-01): eight handles round them all,
+      corners in proportion (Shift lets go), sides stretching everything one way, pictures too;
+      text sizes and line widths kept unless Scale text and lines is on (small button beside Match
+      size, a box under Width and Height, View menu, Settings); several objects get X, Y, Width and
+      Height; Transform Again repeats it as one [Matthew's choices]
 
 ## Acceptance test (test slide)
 

@@ -600,6 +600,9 @@ export const canvas = {
       }
       const b = itemsBBox(sel);
       if (b) o.append(this.outlineAround([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], "sel-outline"));
+      for (const hd of this.boxHandles(resizable(sel))) {
+        o.append(s("rect", { class: "handle resize", x: hd.at[0] - HANDLE / 2, y: hd.at[1] - HANDLE / 2, width: HANDLE, height: HANDLE }));
+      }
     }
     if (this.cropping) this.drawCropHandles();
     if (this.altDown && !this.op && sel.length) this.drawDistances(o, sel);
@@ -718,7 +721,8 @@ export const canvas = {
       const mids = lineMidpoints(it).map((m) => ({ kind: "mid", index: m.index, at: this.toScreen(m.at[0], m.at[1]) }));
       return [...pts, ...mids];
     }
-    if (it.type === "group" || it.geom === "region") return [];   // an area fill takes its shape from its lines
+    if (it.type === "group") return this.boxHandles([it]);
+    if (it.geom === "region") return [];   // an area fill takes its shape from its lines
     const m = frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v);
     const [, , w, h] = it.frame;
     if (it.type === "scalebar") return this.scaleBarHandles(it, m);
@@ -745,6 +749,19 @@ export const canvas = {
     const up = (ROT_OFFSET + SEL_GAP) * (it.flip_v ? -1 : 1);
     out.push({ kind: "rotate", at: [tx + ux * up, ty + uy * up] });
     return out;
+  },
+  // A group's handles, or several objects': eight round their outline as a whole, level and
+  // upright on the page, that resize them together (boxResizeTo). None on a side they have no
+  // length along (a level line has no height to stretch), nor corners then
+  boxHandles(items) {
+    const vis = itemsBBox(items), g = shapeBox(items);
+    if (!vis || !g) return [];
+    const wide = g[2] - g[0] > 1e-6, tall = g[3] - g[1] > 1e-6;
+    const [x0, y0] = this.toScreen(vis[0], vis[1]), [x1, y1] = this.toScreen(vis[2], vis[3]);
+    const xs = { w: x0 - SEL_GAP, e: x1 + SEL_GAP, "": (x0 + x1) / 2 }, ys = { n: y0 - SEL_GAP, s: y1 + SEL_GAP, "": (y0 + y1) / 2 };
+    return ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
+      .filter((d) => (wide || !/[ew]/.test(d)) && (tall || !/[ns]/.test(d)))
+      .map((dir) => ({ kind: "resize", dir, box: true, at: [xs[dir.replace(/[ns]/, "")], ys[dir.replace(/[ew]/, "")]] }));
   },
   // A scale bar's handles: its length comes from its picture's scale, so none to resize it; a
   // diamond where its letters start (drag it to move them nearer the bar or further off; beside
@@ -802,8 +819,8 @@ export const canvas = {
     const sel = store.selected();
     if (this.cropping) return this.cropHandleAt(pt);
     if (this.pointEdit) return null;
-    if (sel.length !== 1) return null;
-    for (const hd of this.handlesFor(sel[0])) {
+    if (!sel.length) return null;
+    for (const hd of sel.length > 1 ? this.boxHandles(resizable(sel)) : this.handlesFor(sel[0])) {
       if (Math.abs(pt[0] - hd.at[0]) <= HANDLE && Math.abs(pt[1] - hd.at[1]) <= HANDLE) return hd;
     }
     return null;
@@ -1005,6 +1022,7 @@ export const canvas = {
     }
     if (op.type === "move") return this.moveTo(p, e);
     if (op.type === "resize") return this.resizeTo(p, e);
+    if (op.type === "boxresize") return this.boxResizeTo(p, e);
     if (op.type === "rotate") return this.rotateTo(p, e);
     if (op.type === "gap") return this.gapTo(p, e);
     if (op.type === "end") return this.endTo(p, e);
@@ -1093,7 +1111,8 @@ export const canvas = {
       if (!add) store.select(id ? [id] : []);
       else if (id && !store.selection.includes(id)) store.select([...store.selection, id]);
     }
-    if (op.moved && store.selection.length === 1) announce(describeItem(store.selected()[0], store.doc));
+    if (op.type === "boxresize" && op.moved) announce(resizedText(op.orig, op.sx, op.sy, op.looks));
+    else if (op.moved && store.selection.length === 1) announce(describeItem(store.selected()[0], store.doc));
     this.drawOverlay();
   },
   // What a finished drag did, for Transform Again (⌘⇧D): a move (an Option-drag copies too),
@@ -1101,7 +1120,9 @@ export const canvas = {
   noteTransform(op) {
     const it = store.selected()[0], o = op.orig;
     if (op.type === "move") this.onTransform?.({ kind: "move", dx: op.dx || 0, dy: op.dy || 0, copy: op.label === "Duplicate" });
-    else if (op.type === "resize" && it?.frame && o.frame[2] > 0 && o.frame[3] > 0) {
+    else if (op.type === "boxresize") {
+      this.onTransform?.({ kind: "resize", sx: op.sx, sy: op.sy, anchor: op.anchor, together: true, looks: op.looks });
+    } else if (op.type === "resize" && it?.frame && o.frame[2] > 0 && o.frame[3] > 0) {
       const fixed = (lo, hi) => (op.alt ? 0.5 : op.dir.includes(lo) ? 1 : op.dir.includes(hi) ? 0 : 0.5);
       this.onTransform?.({ kind: "resize", sx: it.frame[2] / o.frame[2], sy: it.frame[3] / o.frame[3], anchor: [fixed("w", "e"), fixed("n", "s")] });
     } else if (op.type === "rotate" && it) {
@@ -1128,7 +1149,7 @@ export const canvas = {
       if (hd) {
         cursor = hd.kind === "rotate" ? "grab" : (hd.kind === "mid" || hd.kind === "adjust") ? "pointer"
           : hd.kind === "gap" ? (this.gapAcross(store.selected()[0]) ? "col-resize" : "row-resize")
-          : (hd.kind === "end" || hd.kind === "point") ? "move" : resizeCursor(hd.dir, store.selected()[0]);
+          : (hd.kind === "end" || hd.kind === "point") ? "move" : resizeCursor(hd.dir, hd.box ? null : store.selected()[0]);
       }
       else {
         const hit = this.itemAt(p), guide = this.guideOver(pt, hit, e);
@@ -1778,6 +1799,7 @@ export const canvas = {
   startHandle(hd, p, e) {
     const it = store.selected()[0];
     if (hd.kind === "crop") return this.startCropHandle(hd, p);
+    if (hd.box) return this.startBoxResize(hd, p);
     store.beginLive();
     const orig = JSON.parse(JSON.stringify(it));
     if (hd.kind === "resize") {
@@ -1880,6 +1902,46 @@ export const canvas = {
     it.frame = [cx - nw / 2, cy - nh / 2, nw, nh];
     if (it.text && it.text.autofit === "shape" && (dir.includes("e") || dir.includes("w"))) it.text.wrap = true;
     op.moved = true;
+    store.live();
+  },
+  // A group, or several objects, resized together by a handle round them all (boxHandles). The
+  // dragged side follows the pointer and the other stays put (Option/Alt: from the middle); a
+  // corner keeps their proportions (Shift lets go), a side stretches them one way, pictures too.
+  // Text sizes and line widths stay unless Scale text and lines is on (the scale_text_lines
+  // setting), then they scale by the mean of the two ways. Not past the other side: nothing flips
+  startBoxResize(hd, p) {
+    const sel = store.selected(), items = sel.length > 1 ? resizable(sel) : sel;
+    const box = shapeBox(items), d = hd.dir;
+    if (!items.length || !box) return;
+    store.beginLive();
+    const grab = [d.includes("w") ? p[0] - box[0] : d.includes("e") ? p[0] - box[2] : 0,
+      d.includes("n") ? p[1] - box[1] : d.includes("s") ? p[1] - box[3] : 0];
+    this.op = { type: "boxresize", dir: d, orig: items.map((it) => JSON.parse(JSON.stringify(it))), box, grab, moved: false,
+      label: "Resize", looks: !!this.defaults?.scale_text_lines, sx: 1, sy: 1, anchor: [0.5, 0.5] };
+  },
+  boxResizeTo(p, e) {
+    const op = this.op, d = op.dir, [x0, y0, x1, y1] = op.box, w = x1 - x0, h = y1 - y0;
+    const [qx, qy] = [p[0] - op.grab[0], p[1] - op.grab[1]], [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    const alt = e.altKey;
+    let sx = 1, sy = 1;
+    if (w > 1e-6 && d.includes("e")) sx = alt ? (qx - cx) / (w / 2) : (qx - x0) / w;
+    if (w > 1e-6 && d.includes("w")) sx = alt ? (cx - qx) / (w / 2) : (x1 - qx) / w;
+    if (h > 1e-6 && d.includes("s")) sy = alt ? (qy - cy) / (h / 2) : (qy - y0) / h;
+    if (h > 1e-6 && d.includes("n")) sy = alt ? (cy - qy) / (h / 2) : (y1 - qy) / h;
+    if (d.length === 2 && !e.shiftKey) sx = sy = Math.max(sx, sy);
+    // (at least 0.5 pt across, never turned inside out)
+    sx = Math.max(sx, w > 1e-6 ? 0.5 / w : 1);
+    sy = Math.max(sy, h > 1e-6 ? 0.5 / h : 1);
+    const anchor = [alt ? 0.5 : d.includes("w") ? 1 : d.includes("e") ? 0 : 0.5, alt ? 0.5 : d.includes("n") ? 1 : d.includes("s") ? 0 : 0.5];
+    for (const o of op.orig) {
+      const it = findDeep(store.items(), o.id);
+      if (!it) continue;
+      for (const key of Object.keys(it)) delete it[key];
+      Object.assign(it, JSON.parse(JSON.stringify(o)));
+    }
+    const live = op.orig.map((o) => findDeep(store.items(), o.id)).filter(Boolean);
+    scaleTogether(live, sx, sy, anchor, { looks: op.looks, box: op.box });
+    Object.assign(op, { sx, sy, anchor, moved: true });
     store.live();
   },
   // Turning by the round handle. Shift keeps to 15° steps; otherwise, while snapping is on (and
@@ -3096,6 +3158,14 @@ export const canvas = {
 
 // Helpers -------------------------------------------------------------------------------
 
+// What resizing objects together did, said aloud: "Resized the group to 150% wide and 150% tall;
+// text sizes and line widths kept"
+export function resizedText(items, sx, sy, looks) {
+  const pct = (v) => `${+(v * 100).toFixed(1)}%`;
+  const what = items.length > 1 ? `${items.length} objects together` : items[0]?.type === "group" ? "the group" : itemLabel(items[0], store.doc);
+  const size = Math.abs(sx - sy) < 1e-9 ? `to ${pct(sx)}` : `to ${pct(sx)} wide and ${pct(sy)} tall`;
+  return `Resized ${what} ${size}; text sizes and line widths ${looks ? "scaled with them" : "kept"}`;
+}
 function resizeCursor(dir, it) {
   const base = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 }[dir] ?? 0;
   const a = (((base + (it?.rot || 0)) % 180) + 180) % 180;
@@ -3221,15 +3291,77 @@ export function scaleItem(it, sx, sy, [fx, fy]) {
   const y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
   scaleAbout(it, sx, sy, x0 + fx * (x1 - x0), y0 + fy * (y1 - y0));
 }
+// Scaled by (sx, sy) about the page point (ax, ay), across and down the page. A framed object's
+// middle goes with the stretch and it keeps its turn; a turned one's own width and height grow by
+// how much the stretch lengthens its own sides (exact for a quarter turn, or the same both ways). A
+// grid layout's start and gaps scale too, so it comes out the size dragged
 function scaleAbout(it, sx, sy, ax, ay) {
-  if (it.type === "group") it.items.forEach((k) => scaleAbout(k, sx, sy, ax, ay));
-  else if (it.type === "line") it.points = it.points.map(([x, y]) => [ax + (x - ax) * sx, ay + (y - ay) * sy]);
+  if (it.type === "group") {
+    it.items.forEach((k) => scaleAbout(k, sx, sy, ax, ay));
+    if (it.grid?.origin) it.grid.origin = [ax + (it.grid.origin[0] - ax) * sx, ay + (it.grid.origin[1] - ay) * sy];
+    if (it.grid?.gap) it.grid.gap = [it.grid.gap[0] * sx, it.grid.gap[1] * sy];
+  } else if (it.type === "line") it.points = it.points.map(([x, y]) => [ax + (x - ax) * sx, ay + (y - ay) * sy]);
   else {
-    const [x, y, w, h] = it.frame;
+    const [x, y, w, h] = it.frame, r = ((it.rot || 0) * Math.PI) / 180, [c, s] = [Math.cos(r), Math.sin(r)];
     const [cx, cy] = [ax + (x + w / 2 - ax) * sx, ay + (y + h / 2 - ay) * sy];
-    const nw = Math.max(w * sx, 0.5), nh = Math.max(h * sy, 0.5);
+    const nw = Math.max(w * Math.hypot(sx * c, sy * s), 0.5), nh = Math.max(h * Math.hypot(sx * s, sy * c), 0.5);
     it.frame = [cx - nw / 2, cy - nh / 2, nw, nh];
   }
+}
+// Objects' outline as placed, without the half line width a line's box adds (itemBBox): what
+// resizing together scales, so the side held still stays exactly where it is
+export function shapeBox(items) {
+  let b = null;
+  const add = (it) => {
+    if (it.hidden) return;
+    if (it.type === "group") { it.items.forEach(add); return; }
+    for (const [x, y] of itemCorners(it)) b = b ? [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)] : [x, y, x, y];
+  };
+  items.forEach(add);
+  return b;
+}
+// What resizing several objects (or a group) together takes: not locked objects, nor area fills
+// (they follow their lines)
+export function resizable(items) { return items.filter((it) => !it.locked && it.geom !== "region"); }
+// Resize objects together as one, by (sx, sy), keeping the point (fx, fy) of their outline as a
+// whole where it is (0, 0 its top left; 1, 1 its bottom right). looks: their text sizes and line
+// widths too (scaleLooks); without, those stay as they are
+export function scaleTogether(items, sx, sy, [fx, fy], { looks = false, box = shapeBox(items) } = {}) {
+  if (!box) return;
+  const ax = box[0] + fx * (box[2] - box[0]), ay = box[1] + fy * (box[3] - box[1]);
+  for (const it of items) {
+    scaleAbout(it, sx, sy, ax, ay);
+    if (looks) scaleLooks(it, Math.sqrt(Math.abs(sx * sy)));
+  }
+}
+// The factor that makes objects `want` wide (axis 0) or tall (1) on the page, keeping their
+// proportions: line widths stay unless looks, so their half widths at the edges don't grow with
+// the rest. Null when they have no width (or height) to scale, or `want` is less than those edges
+export function sizeFactor(items, axis, want, looks = false) {
+  const v = itemsBBox(items), g = shapeBox(items);
+  if (!v || !g) return null;
+  const have = v[axis + 2] - v[axis], geo = g[axis + 2] - g[axis];
+  const k = looks ? (have > 1e-9 ? want / have : null) : (geo > 1e-9 ? (want - (have - geo)) / geo : null);
+  return k > 0 ? k : null;
+}
+// Text sizes and line widths (lines', outlines', picture borders', brackets' and scale bars'),
+// with what goes with them (text boxes' margins and paragraph spacing, brackets' ticks and gaps,
+// scale bars' thickness and gaps), scaled by k: a group or several objects resized with Scale
+// text and lines on. (Symbols draw theirs scaled to their frame anyway: symbols.scaleContent)
+export function scaleLooks(it, k) {
+  if (it.type === "group") { it.items.forEach((c) => scaleLooks(c, k)); return; }
+  const times = (o, key) => { if (o && typeof o[key] === "number") o[key] *= k; };
+  for (const part of ["stroke", "outline", "border"]) if (it[part]?.width) it[part] = { ...it[part], width: it[part].width * k };
+  if (it.text) {
+    for (const p of it.text.paragraphs || []) {
+      for (const key of ["end_size", "space_before", "space_after"]) times(p, key);
+      if (p.line_spacing?.pts) p.line_spacing = { ...p.line_spacing, pts: p.line_spacing.pts * k };
+      for (const r of p.runs || []) times(r, "size");
+    }
+    if (it.text.insets) it.text.insets = it.text.insets.map((v) => v * k);
+  }
+  if (it.type === "bracket") for (const key of ["size", "line_width", "tick", "gap"]) times(it, key);
+  if (it.type === "scalebar") for (const key of ["size", "thickness", "gap"]) times(it, key);
 }
 
 export function reid(it, ids = null) {

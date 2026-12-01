@@ -108,6 +108,7 @@ const ICONS = {
   pageEdge: "M3 3h11v18H3zM8 8h13v8H8z", dimOff: "M3 3h11v18H3zM14 8H8v8h6M14 8h7v8h-7M14 12l4-4M14 16l7-7M18 16l3-3",
   preview: "M7 7h10v10H7zM7 2v3M2 7h3M17 2v3M22 7h-3M7 22v-3M2 17h3M17 22v-3M22 17h-3",
   magnet: "M5 4h4.5v7.5a2.5 2.5 0 005 0V4H19v7.5a7 7 0 01-14 0zM5 8h4.5M14.5 8H19",
+  scaleText: "M3 4h9M7.5 4v10M14 14l6 6M20 15.5V20h-4.5M3 19.5h7",
   closed: "M9 6l6 6-6 6", open: "M6 9l6 6 6-6",
   pagesize: "M5 3h14v18H5zM9 15l6-6M11 9h4v4M9 11v4h4", compare: "M2 6h6v12H2zM9 6h6v12H9zM16 6h6v12h-6z",
   rotateRight: "M4.5 13a7.5 7.5 0 0115 0M16.8 10.5l2.7 2.7 2.7-2.7M6.5 21L12 15.5l5.5 5.5z",
@@ -736,7 +737,10 @@ export const panels = {
         h("div", { class: "gap-fields" }, gapField(this.app, "h"), gapField(this.app, "v"))),
       group("Align to", alignToField(this.app)),
       this.turnFlipGroup(group),
-      group("Match size", t("sameWidth", "sameWidth"), t("sameHeight", "sameHeight")),
+      // (and beside them, small so the tab stays one row, the switch for whether resizing a group or
+      // several objects scales their text sizes and line widths too; also in the properties panel)
+      group("Match size", t("sameWidth", "sameWidth"), t("sameHeight", "sameHeight"),
+        h("div", { class: "mini-stack" }, this.miniToggle("toggleScaleTextLines", "scaleText", "scale_text_lines"))),
       group("Group", t("group", "group"), t("ungroup", "ungroup"), t("gridLayout", "cells")),
       group("Order", t("bringToFront", "front"), t("bringForward", "forward"), t("sendBackward", "backward"),
         t("sendToBack", "back")),
@@ -748,6 +752,13 @@ export const panels = {
     const b = h("button", { type: "button", class: "tool mini", title: `${c.label}${c.keys ? ` (${c.keys})` : ""}`, "aria-label": c.label, "data-cmd": cmd, tabindex: -1,
       "data-tip-name": c.label, "data-tip-keys": c.keys || "" }, icon(iconName));
     b.addEventListener("click", () => this.app.run(cmd));
+    return b;
+  },
+  // A small on/off button (miniButton), pressed while its setting is on
+  miniToggle(cmd, iconName, pref) {
+    const b = this.miniButton(cmd, iconName);
+    b.dataset.pref = pref;
+    b.setAttribute("aria-pressed", this.app.prefs[pref] ? "true" : "false");
     return b;
   },
   // Rotate right or left 90° and flip: four small buttons in two rows (as in the Text section),
@@ -1732,6 +1743,8 @@ export const panels = {
         chk("show_guides", `Show guides (${keys("toggleGuides")}); hidden guides don't snap`),
         chk("snap", `Snap to guides, the grid, the page and other objects (${keys("toggleSnap")}); `
           + `hold ${this.app.mod.replace("+", "")} while dragging to ignore it once`),
+        chk("scale_text_lines", "Resizing a group or several objects scales their text sizes and line widths too "
+          + "(Scale text and lines, in the Arrange tab)"),
         chk("show_page_edge", "Draw the page's edge over objects, to see where the export cuts them off"),
         chk("dim_off_page", `Dim what's off the page, which the export leaves out (Preview, ${keys("togglePreview")}, hides it)`),
         numField("Grid spacing", grid.spacing || 72 / 2.54, p.units || "cm",

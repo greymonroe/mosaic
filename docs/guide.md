@@ -39,8 +39,9 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘** and **Shift
    - **Home**: New, Open, Save; Undo, Redo; **Text** (font, size, colour, alignment and more: see
      [Text and panel labels](#text-and-panel-labels)); Cut, Copy, Paste, Painter; Duplicate,
      Again, Delete; Add page, Size, Fit page; Swatches, Text styles, Object styles, Fonts.
-   - **Arrange**: Align, Distribute, Spacing, Align to, Rotate, Match size, Group and
-     Grid, Order (see [Align and distribute](#align-and-distribute)).
+   - **Arrange**: Align, Distribute, Spacing, Align to, Rotate, Match size (with the **Scale
+     text and lines** switch for resizing groups), Group and Grid, Order (see
+     [Align and distribute](#align-and-distribute)).
    - **Figure**: [cropping pictures](#cropping-a-picture) (Crop ▾), scale bars (Scale bar,
      Measure), zoom insets, significance brackets (Bracket, Stack), [symbols](#symbols) (Make
      symbol, Symbols…), [equations](#equations) and the [figure report](#checking-and-exporting).
@@ -905,6 +906,15 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   an Option-drag (Alt-drag) copy, it makes another copy the same distance on.
 - **Resize:** drag a handle. Corners keep a picture's proportions (Shift does the opposite).
   Option (Alt) resizes from the centre. Option+Shift+arrows change the size by one step.
+- **Resize a group or several objects together:** a selected group, or several selected objects,
+  have eight handles round their outline as a whole. A corner keeps their proportions (Shift
+  lets go); a side handle stretches everything one way, pictures included. Option (Alt) resizes
+  from the centre, and Escape during the drag puts them back. Text sizes and line widths stay as
+  they are, so 5 pt text stays 5 pt; to scale them too, turn on **Scale text and lines** (the
+  small button beside **Width** and **Height** in the Arrange tab's Match size group, the box
+  under Width and Height in the properties panel, View ▸ Scale Text and Lines with Groups, or
+  Settings). With it on, text and lines grow or shrink with the objects, as if they were a
+  picture.
 - **Rotate:** drag the round handle above the object. With snapping on, it clicks onto 0°, 45°,
   90°, 135° and so on when it comes within 4° of one, and turns freely in between; the angle shows
   beside the pointer, with a dashed guide when it's on one of those. Hold ⌘ (Ctrl) to turn freely
@@ -913,7 +923,9 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   open. They follow a drag as it happens; type a number and press Enter to set it. They're in
   centimetres (change the unit in Settings). A group's are its outline's: typing its width or
   height scales everything in it from its top-left corner, keeping its proportions (text sizes
-  and line widths stay as they are). **Rotation** (degrees, clockwise) is there too, with buttons
+  and line widths stay as they are unless **Scale text and lines** is ticked). Several selected
+  objects show their outline's X, Y, Width and Height the same way: X and Y move them together,
+  Width and Height resize them together. **Rotation** (degrees, clockwise) is there too, with buttons
   to rotate 90° and flip (below). A group remembers how far it has turned as a whole: type an angle and everything in it
   turns together about its middle. With several objects selected, Rotation shows the angle they
   share and turns them all together; when their angles differ it's blank, and a typed number

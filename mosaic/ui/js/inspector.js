@@ -2,7 +2,10 @@
 // labelled form fields grouped in fieldsets, so they work with the keyboard and screen readers.
 
 import { rpc } from "./api.js";
-import { SUBSCRIPT, SUPERSCRIPT, angleOf, canvas, findDeep, lineAngle, pageGuides, scaleItem, shiftItem } from "./canvas.js";
+import {
+  SUBSCRIPT, SUPERSCRIPT, angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
+  withRegionLines,
+} from "./canvas.js";
 import { icon } from "./panels.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
@@ -175,10 +178,12 @@ export const inspector = {
   // During drags only the numbers change
   refreshValues() {
     const sel = store.selected();
-    if (sel.length !== 1) return;
+    if (!sel.length) return;
+    // (several objects: their outline's, as their strip shows it)
+    const one = sel.length === 1 ? sel[0] : { type: "group", items: resizable(sel) };
     for (const input of this.root.querySelectorAll("[data-bind]")) {
       if (input === document.activeElement) continue;
-      const v = this.bound(sel[0], input.dataset.bind);
+      const v = this.bound(one, input.dataset.bind);
       if (v !== undefined) input.value = v;
     }
   },
@@ -627,12 +632,13 @@ export const inspector = {
       row(angle === null || it.route === "elbow" ? null : numField("Angle", angle, "deg", setAngle, { bind: "angle", step: 1 }),
         this.turnFlipButtons(it)));
   },
-  // Several objects: one Rotation for them all, turning them together about their middle. It
+  // Several objects: their outline's X, Y, width and height (moving and resizing them together, as
+  // their handles do: resizeTogether), and one Rotation for them all, turning them together about their middle. It
   // shows the angle they share (a line's being its way from start to end); typed, they turn
   // together until they're at it. At different angles it's blank (Mixed), and a typed angle turns
   // them all by that much. Locked objects and area fills (they follow their lines) stay put
   multiStrip(sel) {
-    const ids = sel.filter((it) => !it.locked && it.geom !== "region").map((it) => it.id);
+    const ids = resizable(sel).map((it) => it.id);
     if (!ids.length) return null;
     const shared = () => {
       const angles = ids.map((id) => angleOf(store.item(id))).filter((a) => a !== null);
@@ -640,16 +646,56 @@ export const inspector = {
     };
     const at = shared();
     const setRot = (v) => this.turnTogether("Rotate", ids, turnFrom(shared() ?? 0, v));
-    return h("div", { class: "insp-strip", role: "group", "aria-label": "Rotation" },
+    // Their outline as a whole: X and Y move them together, width and height resize them together
+    // from its top-left corner, keeping their proportions, as their handles do
+    const u = this.units(), [x0, y0, x1, y1] = itemsBBox(ids.map((id) => store.item(id)));
+    const setPos = (i) => (v) => {
+      const b = itemsBBox(ids.map((id) => store.item(id))), dx = i === 0 ? v - b[0] : 0, dy = i === 1 ? v - b[1] : 0;
+      const moving = withRegionLines(ids.map((id) => store.item(id)));
+      this.app.noteTransform?.({ kind: "move", dx, dy });
+      store.update("Move", (doc) => {
+        const items = moving.map((m) => findDeep(doc.pages[store.pageIndex].items, m.id)).filter(Boolean);
+        detachMoved(items);
+        for (const o of items) shiftItem(o, JSON.parse(JSON.stringify(o)), dx, dy);
+      });
+    };
+    const setSize = (axis) => (v) => this.resizeTogether(ids, axis, Math.max(v, 0.1));
+    return h("div", { class: "insp-strip", role: "group", "aria-label": "Position, size and rotation" },
+      row(numField("X", x0, u, setPos(0), { bind: "x" }), numField("Y", y0, u, setPos(1), { bind: "y" })),
+      row(numField("Width", x1 - x0, u, setSize(0), { bind: "w", min: 0.1 }), numField("Height", y1 - y0, u, setSize(1), { bind: "h", min: 0.1 })),
+      this.looksField(),
+      h("p", { class: "hint" }, `Width and height scale them together, keeping their proportions; ${this.looksWords()}`),
       row(numField("Rotation", at ?? 0, "deg", setRot, { step: 1, mixed: at === null }), this.turnFlipButtons()),
       at === null ? h("p", { class: "hint" }, "They're at different angles: a typed angle turns them all by that much, "
         + "together about their middle.") : null);
+  },
+  // A group (one id) or several objects resized together, keeping their proportions and their
+  // outline's top-left corner, to `want` points wide (axis 0) or tall (1) on the page, as their
+  // handles resize them: text sizes and line widths too only with Scale text and lines on
+  resizeTogether(ids, axis, want) {
+    const looks = !!this.app.prefs.scale_text_lines, items = ids.map((id) => store.item(id)).filter(Boolean);
+    const k = sizeFactor(items, axis, want, looks);
+    if (!k) { announce(`They have no ${axis ? "height" : "width"} to scale, or ${lengthText(want, this.units())} is less than their lines' widths`); return; }
+    this.app.noteTransform?.({ kind: "resize", sx: k, sy: k, anchor: [0, 0], together: true, looks });
+    store.update("Resize", (doc) => {
+      scaleTogether(items.map((o) => findDeep(doc.pages[store.pageIndex].items, o.id)).filter(Boolean), k, k, [0, 0], { looks });
+    });
+  },
+  // The Scale text and lines switch (also in the Arrange tab's Match size group, the View menu and
+  // Settings), under a group's or several objects' width and height, and what it does, for the hints
+  looksField() {
+    return checkField("Scale text and lines", !!this.app.prefs.scale_text_lines, (on) => {
+      if (on !== !!this.app.prefs.scale_text_lines) this.app.run("toggleScaleTextLines");
+    });
+  },
+  looksWords() {
+    return this.app.prefs.scale_text_lines ? "text sizes and line widths scale with them." : "text sizes and line widths stay as they are.";
   },
   // Position, size and rotation, above the tabs so they're in view whatever tab is open, and while
   // a handle is dragged (refreshValues): X, Y, width, height and Rotation, typed to change them. A
   // picture keeps its proportions; a group's are its outline's, and its width or height scales
   // everything in it from the top-left corner, keeping its proportions (text sizes and line widths
-  // stay). A line has its Angle instead (lineStrip; its points are in Arrange); area fills and
+  // stay unless Scale text and lines is on: resizeTogether). A line has its Angle instead (lineStrip; its points are in Arrange); area fills and
   // scale bars have none
   sizeStrip(it) {
     if (it.type === "line") return this.lineStrip(it);
@@ -679,10 +725,10 @@ export const inspector = {
     const setSize = (i) => (v) => {
       const want = Math.max(v, 0.1), was = box(now())[i];
       if (!(was > 0)) return;
+      if (isGroup) { this.resizeTogether([it.id], i - 2, want); return; }
       const k = want / was;
       note({ kind: "resize", sx: lockAspect || i === 2 ? k : 1, sy: lockAspect || i === 3 ? k : 1, anchor: [0, 0] });
       this.edit("Resize", (o) => {
-        if (isGroup) { scaleItem(o, k, k, [0, 0]); return; }
         if (lockAspect) o.frame[5 - i] = o.frame[5 - i] * want / o.frame[i];
         o.frame[i] = want;
       });
@@ -691,7 +737,8 @@ export const inspector = {
     return h("div", { class: "insp-strip", role: "group", "aria-label": "Position, size and rotation" },
       row(numField("X", x, u, setPos(0), { bind: "x" }), numField("Y", y, u, setPos(1), { bind: "y" })),
       row(numField("Width", w, u, setSize(2), { bind: "w", min: 0.1 }), numField("Height", hh, u, setSize(3), { bind: "h", min: 0.1 })),
-      lockAspect ? h("p", { class: "hint" }, isGroup ? "Width and height scale everything in the group together, keeping its proportions."
+      isGroup ? this.looksField() : null,
+      lockAspect ? h("p", { class: "hint" }, isGroup ? `Width and height scale everything in the group together, keeping its proportions; ${this.looksWords()}`
         : it.zoom?.circle ? "Width and height stay equal, so the circle stays round." : "Width and height keep the picture's proportions.") : null,
       this.rotationRow(it));
   },

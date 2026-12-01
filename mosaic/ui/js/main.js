@@ -12,7 +12,8 @@ window.addEventListener("unhandledrejection", (e) => noteError(String(e.reason?.
 
 import { rpc } from "./api.js";
 import {
-  canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, rotateItem, scaleItem, shiftGuides, shiftItem, withRegionLines,
+  canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, resizedText, rotateItem, scaleItem, scaleTogether, shiftGuides,
+  shiftItem, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { gridFor } from "./gridlayout.js";
@@ -112,7 +113,8 @@ const app = {
       { title: "View", items: [c("Zoom In", "zoomIn"), c("Zoom Out", "zoomOut"), c("True Size", "zoom100"),
         c("Fit Page in Window", "zoomFit"), c("Centre Page", "centrePage"), "-",
         tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
-        tick("Arrow Keys Follow the Zoom", "toggleNudgeZoom"), tick("Dangerous Mode", "toggleDangerous"), "-",
+        tick("Arrow Keys Follow the Zoom", "toggleNudgeZoom"), tick("Scale Text and Lines with Groups", "toggleScaleTextLines"),
+        tick("Dangerous Mode", "toggleDangerous"), "-",
         tick("Page Edge", "togglePageEdge"), tick("Dim Off the Page", "toggleDimOffPage"), tick("Preview", "togglePreview"), "-",
         { title: "Glass", items: GLASS_LEVELS.map(([k, name]) => tick(name, `glass_${k}`)) },
         { title: "Colour-Vision Preview", items: [...VISION.map(([mode, title]) => tick(title, `vision:${mode}`)), "-",
@@ -131,6 +133,7 @@ const app = {
     const vision = canvas.colourVision || "normal";
     return { toggleRulers: !!this.prefs.show_rulers, toggleGrid: !!this.prefs.show_grid, toggleGuides: !!this.prefs.show_guides,
       toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleDangerous: !!this.dangerous,
+      toggleScaleTextLines: !!this.prefs.scale_text_lines,
       togglePageEdge: this.prefs.show_page_edge !== false, toggleDimOffPage: this.prefs.dim_off_page !== false,
       togglePreview: !!canvas.preview, toggleAutoSave: !!store.doc?.meta?.autosave,
       ...Object.fromEntries(GLASS_LEVELS.map(([k]) => [`glass_${k}`, glassLevel(this.prefs.glass) === k])),
@@ -2352,12 +2355,15 @@ const app = {
         for (const it of items) shiftItem(it, clone(it), t.dx, t.dy);
       } else if (t.kind === "rotate") {
         for (const it of items) rotateItem(it, t.angle, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+      } else if (t.kind === "resize" && t.together) {   // (a group or several objects resized as one: as one again)
+        scaleTogether(items, t.sx, t.sy, t.anchor, { looks: t.looks });
       } else if (t.kind === "resize") {
         for (const it of items) scaleItem(it, t.sx, t.sy, t.anchor);
       }
     });
     announce(t.kind === "move" ? `Moved ${lengthText(Math.hypot(t.dx, t.dy), this.prefs.units)} again`
-      : t.kind === "rotate" ? `Turned ${Math.round(t.angle * 10) / 10} degrees again` : "Resized again");
+      : t.kind === "rotate" ? `Turned ${Math.round(t.angle * 10) / 10} degrees again`
+        : t.together ? `${resizedText(sel, t.sx, t.sy, t.looks)} again` : "Resized again");
   },
   // Curves --------------------------------------------------------------------------
 
@@ -2799,6 +2805,10 @@ app.commands = {
     (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "w", "Preview"),
   toggleNudgeZoom: cmd("Arrow keys follow the zoom: smaller moves zoomed in, bigger zoomed out", () => app.togglePref("nudge_zoom",
     "Arrow keys follow the zoom", "Arrow keys move 1 pt at every zoom"), null, null, "Arrows follow zoom"),
+  toggleScaleTextLines: cmd("Scale text and lines: resizing a group or several objects scales their text sizes and line widths too "
+    + "(off: those stay as they are)", () => app.togglePref("scale_text_lines",
+    "Resizing a group or several objects now scales their text sizes and line widths too",
+    "Resizing a group or several objects keeps their text sizes and line widths"), null, null, "Scale text & lines"),
   toggleDangerous: cmd("Dangerous mode: double-click text in a placed PDF or SVG to lift it out and edit it", () => app.toggleDangerous(),
     null, null, "Dangerous"),
   putBackText: cmd("Put back in plot: delete this lifted text box and show the plot's own text again", () => {
