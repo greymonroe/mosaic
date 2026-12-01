@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "79807ab",
+ "commit": "9bdc40d",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "citation.py": "e5baf5a6ca054f9416c95433599034b6f63af225f962c5faa62a5c58a329916a",
@@ -27,7 +27,7 @@
   "server.py": "16347d9a4cfb0563cb06d523e776a391f20d93810c8ff87453cce357e92bdb0b",
   "updates.py": "5713157ab4a3fad3aa14f467dad7cb4f84b08fff0a34422649d071d308b50500",
   "winruntime.py": "ba786de490bf30eef0e0f8499fd20a4ff9c48bdb3eb3fdaca536f6b8859918a9",
-  "builtin_journals/biorxiv_monroe.json": "04cabe60544e054fd0c409cbc3b448c84c27da218c7406e9dead1393c0e0bfe1",
+  "builtin_journals/biorxiv_monroe.json": "cba45c8d39e44d1f0eb092c144f642756e0abebba4c71ae83ae4c0ed56c5d4e7",
   "builtin_journals/cell.json": "28f00c92d8735f5bb23a1663dd7176cac29d27be1e380612520eb9cee0571944",
   "builtin_journals/cover_letter.json": "2a6e3c93670440f10a4d641360a26f7638a0fcbe5b2881ab7d32975152e3913f",
   "builtin_journals/g3.json": "36844fd6943cd36a459810151c9c0dbec4f32272fcacd67dbabb872ac25cc3c0",

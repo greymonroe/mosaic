@@ -2,7 +2,7 @@
  "format": 1,
  "id": "biorxiv_monroe",
  "name": "bioRxiv (in house)",
- "version": "1.1.0",
+ "version": "1.2.0",
  "kind": "house",
  "publisher": "In house",
  "verified": {
@@ -67,7 +67,6 @@
     "correspondence": "*Correspondence to: ",
     "correspondenceLast": ", & "
    },
-   "header-logo": "biorxiv-logo.png",
    "page-number-align": "left",
    "repeat-figures": true,
    "abstract-section": true,
@@ -199,12 +198,10 @@
  "latex": {
   "template": "house",
   "wrapper": "journal.latex",
-  "files": {
-   "biorxiv-logo.png": "56e7efb5150fd740c5bf4aeda4ad043bef3de39c5bc2c484167bec96035a0adf"
-  },
+  "files": {},
   "publisher": "In house",
   "citations": "csl",
-  "note": "The in-house bioRxiv template (an in-house Google Docs template) in LaTeX: article class, US Letter, 0.75 in margins, Helvetica 11 pt, 1.15 spacing, the template's headings, running head with the bioRxiv logo, Nature's reference style written out by pandoc",
+  "note": "The in-house bioRxiv template in LaTeX: article class, US Letter, 0.75 in margins, Helvetica 11 pt, 1.15 spacing, the template's headings, running head, Nature's reference style written out by pandoc",
   "source_notes": "SOURCE.md"
  },
  "word": {
@@ -231,7 +228,7 @@
   "any_width": true,
   "max_width_mm": 180.0,
   "note": "Any size on a US Letter page's text area: up to 7 in (177.8 mm) wide and 9.5 in (241.3 mm) tall, legend aside; up to 180 mm wide, printed scaled to the 7 in text width. One column (3.375 in, 85.7 mm) and full width are presets for prose's in-house bioRxiv two-column template.",
-  "source": "Matthew's choice for the Monroe lab's bioRxiv preprints (2026-11-16): a US Letter page with 0.75 in margins, as the lab's template has, and 180 mm figures, which he has posted there; bioRxiv itself sets no figure sizes",
+  "source": "Matthew's choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and 180 mm figures, which he has posted there; bioRxiv itself sets no figure sizes",
   "labels": {
    "font": "Helvetica",
    "size": 8.0,

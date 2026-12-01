@@ -16,7 +16,7 @@
    "any_width": true,
    "max_width_mm": 180.0,
    "note": "Any size on a US Letter page's text area: up to 7 in (177.8 mm) wide and 9.5 in (241.3 mm) tall, legend aside; up to 180 mm wide, printed scaled to the 7 in text width. One column (3.375 in, 85.7 mm) and full width are presets for prose's in-house bioRxiv two-column template.",
-   "source": "Matthew's choice for the Monroe lab's bioRxiv preprints (2026-11-16): a US Letter page with 0.75 in margins, as the lab's template has, and 180 mm figures, which he has posted there; bioRxiv itself sets no figure sizes",
+   "source": "Matthew's choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and 180 mm figures, which he has posted there; bioRxiv itself sets no figure sizes",
    "labels": {
     "font": "Helvetica",
     "size": 8.0,
