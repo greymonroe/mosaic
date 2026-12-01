@@ -4,6 +4,7 @@
 import { rpc } from "./api.js";
 import { canvas, findDeep, visionMatrix } from "./canvas.js";
 import { inspector } from "./inspector.js";
+import { agentInfo, askScripts } from "./claude.js";
 import { panels } from "./panels.js";
 import { rulers } from "./rulers.js";
 import { store } from "./store.js";
@@ -678,6 +679,86 @@ async function problemReportChecks(app) {
     await settle();
   } finally {
     for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  }
+}
+
+// The script that makes a plot (claude.js, sources.py) and Edit with Claude, with a stand-in for
+// Claude Code (app/fake_claude.py) that edits the script and saves the plot again, wider
+async function claudeChecks(app) {
+  const soon = async (cond, ms) => { const t0 = performance.now(); while (!cond() && performance.now() - t0 < ms) await wait(50); return cond(); };
+  const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text);
+  const showing = Object.getOwnPropertyDescriptor(document, "hidden");
+  Object.defineProperty(document, "hidden", { get: () => false, configurable: true });   // (links are looked at while showing)
+  try {
+    app.agent = await rpc("selftest_agent", true);
+    await agentInfo(true);
+    store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    await settle();
+    const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="50pt" viewBox="0 0 100 50">'
+      + '<rect x="5" y="5" width="90" height="30" fill="#336699"/></svg>');
+    const path = await rpc("selftest_scratch", "claude_plot.svg", svg);
+    const script = await rpc("selftest_scratch", "plots.R", btoa('ggsave("claude_plot.svg", p)\n'));
+    await app.placeFiles([path], [60, 60], false);
+    const it = store.items().find((x) => x.type === "picture");
+    if (!it) return log(false, "a plot is placed for Claude", path);
+    const asset = () => store.doc.assets[store.item(it.id).asset];
+    // Suggest: the script that names the plot's file is offered, already chosen; Keep keeps it
+    const asked = askScripts(app, [{ asset_id: it.asset, asset: asset() }], true);
+    await soon(() => document.querySelector("dialog[open] select"), 5000);
+    const dlg = document.querySelector("dialog[open]"), sel = dlg?.querySelector("select");
+    const offered = sel?.value;
+    dlg?.querySelector(".dialog-actions .btn.primary")?.click();
+    await asked;
+    check(offered === script && asset().source?.path === script && asset().source?.by === "you"
+      && store.history.at(-1)?.label === "Set script",
+    "Suggest offers the script that names the plot's file, already chosen, and Keep keeps it as set by you (one undo step)",
+    `${offered} | ${JSON.stringify(asset().source)}`);
+    // The Picture section shows it, with Edit with Claude (Claude Code found)
+    store.select([it.id]);
+    const section = inspector.pictureSection(store.item(it.id));
+    await soon(() => btn(section, "Edit with Claude…"), 3000);
+    check(section.textContent.includes("plots.R") && section.textContent.includes("Set by you") && btn(section, "Edit with Claude…")
+      && btn(section, "Open") && btn(section, "Clear") && !btn(section, "Confirm"),
+    "the Picture section shows the script, set by you, with Open, Clear and Edit with Claude", section.textContent);
+    app.run("undo");   // (no script: Claude finds it)
+    // Edit with Claude: the panel floats beside the page (not a dialog); Send runs Claude, which
+    // saves the plot again; it updates in the figure, and the script Claude names is kept as found by Claude
+    app.run("editWithClaude");
+    const panel = await soon(() => document.querySelector(".claude-panel"), 3000) && document.querySelector(".claude-panel");
+    check(panel && !document.querySelector("dialog[open]") && panel.textContent.includes("not set yet"),
+      "Edit with Claude opens a panel that isn't a dialog, saying the script isn't set yet", panel?.textContent);
+    if (!panel) return;
+    panel.querySelector("textarea").value = "make it wider";
+    btn(panel, "Send").click();
+    const updated = () => panel.textContent.includes("The plot in the figure was updated");
+    await soon(() => updated() || panel.querySelector(".claude-ev.error"), 20000);
+    const words = panel.querySelector(".claude-log").textContent;
+    const made = script.replace(/plots\.R$/, "make_claude_plot.R");
+    check(updated() && asset().size_pt[0] === 130 && words.includes("Edited make_claude_plot.R") && words.includes("Ran Rscript")
+      && words.includes("Made it wider") && !words.includes("MOSAIC-SCRIPT") && asset().source?.path === made
+      && asset().source?.by === "claude" && panel.textContent.includes("Done"),
+    "Send: Claude's steps show, the plot updates in the figure, and the script it names is kept as found by Claude",
+    `${words} | ${panel.querySelector(".claude-status").textContent} | ${asset().size_pt} | ${JSON.stringify(asset().source)}`);
+    const again = inspector.pictureSection(store.item(it.id));
+    check(again.textContent.includes("Found by Claude") && btn(again, "Confirm"), "a script Claude found can be confirmed", again.textContent);
+    btn(again, "Confirm").click();
+    check(asset().source?.by === "you", "Confirm makes it set by you", JSON.stringify(asset().source));
+    // A follow-up continues; Escape closes the panel
+    panel.querySelector("textarea").value = "anything else?";
+    btn(panel, "Send").click();
+    await soon(() => panel.textContent.includes("Nothing more to change"), 20000);
+    check(panel.textContent.includes("Nothing more to change") && asset().source?.by === "you",
+      "a follow-up continues the conversation, and a script set by you stays", panel.textContent);
+    await soon(() => !btn(panel, "Send").disabled, 5000);
+    panel.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await soon(() => !document.querySelector(".claude-panel"), 2000);
+    check(!document.querySelector(".claude-panel"), "Escape closes the Claude panel");
+  } finally {
+    if (showing) Object.defineProperty(document, "hidden", showing); else delete document.hidden;
+    app.agent = await rpc("selftest_agent", false).catch(() => null);
+    await agentInfo(true);
+    document.querySelector(".claude-panel")?.remove();
   }
 }
 
@@ -5584,6 +5665,7 @@ export async function run(app, params) {
     if (params.get("only") === "objects") { await objectsListChecks(app); throw ONLY; }   // just that part, while working on it
     if (params.get("only") === "slides") { await slidesChecks(app, ppt); throw ONLY; }
     if (params.get("only") === "links") { await linkedFileChecks(app); throw ONLY; }
+    if (params.get("only") === "claude") { await claudeChecks(app); throw ONLY; }
     if (params.get("only") === "problem") { await problemReportChecks(app); throw ONLY; }
     if (params.get("only") === "journals") { await myJournalsChecks(app); await findJournalChecks(app); throw ONLY; }
     if (params.get("only") === "dialogs") { await dialogDragChecks(app); throw ONLY; }
@@ -6891,6 +6973,7 @@ export async function run(app, params) {
     await slidesChecks(app, ppt);
     info.slidesMs = Math.round(performance.now() - slidesFrom);
     await linkedFileChecks(app);
+    await claudeChecks(app);
     await problemReportChecks(app);
     await myJournalsChecks(app);
     await findJournalChecks(app);

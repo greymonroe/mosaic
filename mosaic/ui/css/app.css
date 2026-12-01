@@ -649,3 +649,35 @@ kbd { font-family: var(--font); border: 1px solid var(--line); border-radius: 0.
 .signin-code { font: 600 1.6rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em;
   text-align: center; padding: 0.4rem; border: 1px dashed var(--line); border-radius: 0.4rem; user-select: all; }
 .update-status { margin: 0.3rem 0; }
+
+/* The script that makes a plot (Picture section) and the Claude panel (claude.js) */
+.script-info { margin: 0.4rem 0; }
+.script-line { margin: 0.2rem 0; overflow-wrap: anywhere; }
+.script-label { color: var(--muted); }
+.script-info .file-name { font-weight: 600; }
+.script-badge { display: inline-block; font-size: 0.72rem; padding: 0.05rem 0.4rem; border-radius: 0.6rem;
+  border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.script-badge.claude { border-color: var(--warn); color: var(--warn); }
+.script-status.warn { color: var(--warn); }
+.claude-panel { position: fixed; right: 1rem; bottom: 2.6rem; z-index: 15; width: min(26rem, calc(100vw - 2rem));
+  max-height: min(34rem, 70vh); display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem 0.8rem 0.7rem;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 0.6rem;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25); }
+.claude-head { display: flex; align-items: center; gap: 0.5rem; }
+.claude-head h2 { flex: 1; margin: 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude-head .icon-close { padding: 0.1rem 0.5rem; font-size: 1.1rem; line-height: 1; }
+.claude-script, .claude-status { margin: 0; overflow-wrap: anywhere; }
+.claude-log { flex: 1; min-height: 4rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.3rem;
+  padding: 0.4rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 0.4rem; font-size: 0.88rem; }
+.claude-log:empty::before { content: "Claude edits the plot's script and runs it again; the plot updates here."; color: var(--muted); }
+.claude-ev { white-space: pre-wrap; overflow-wrap: anywhere; }
+.claude-ev.you { align-self: flex-end; max-width: 85%; padding: 0.25rem 0.5rem; border-radius: 0.5rem;
+  background: var(--pressed); }
+.claude-ev.tool { color: var(--muted); font-size: 0.82rem; }
+.claude-ev.tool::before { content: "▸ "; }
+.claude-ev.note { color: var(--muted); font-style: italic; }
+.claude-ev.error { color: var(--danger); }
+.claude-panel textarea { width: 100%; resize: vertical; font: inherit; padding: 0.4rem; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 0.35rem; }
+.claude-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; }
+.claude-actions .hint { margin-right: auto; }

@@ -70,7 +70,9 @@ checks and more, about 550 checks. `tests/test_ui.py` runs it in headless
 Chrome. Besides a plot's SVG and PDF it takes PowerPoint's files from `tests/data/powerpoint`: a
 deck and a copy of it, and what PowerPoint put on the clipboard for a copied slide (`.slides`) and
 shapes (`.gvml`). `tools/ui_selftest.py ... --only slides` runs just the PowerPoint part, and
-`--only links` just linked files updating (a test figure re-saved while placed), `--only
+`--only links` just linked files updating (a test figure re-saved while placed), `--only claude` the script
+that makes a plot and Edit with Claude (Suggest, the Picture section, the Claude panel, a
+follow-up), with a stand-in for Claude Code (`mosaic/app/fake_claude.py`), `--only
 updates` the update screens (with the updater saying what each case needs), `--only
 selection` selecting several objects and Select Same, `--only windows` New and Open with
 several windows (opening a window stood in for) and a mosaic document dropped on the page, `--only

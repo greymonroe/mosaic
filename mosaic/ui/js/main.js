@@ -22,6 +22,7 @@ import { middle, panelAt } from "./labels.js";
 import { button, inspector, journalOf, journalPreset, refreshGaps } from "./inspector.js";
 import { spacedStarts } from "./gaps.js";
 import { panels } from "./panels.js";
+import { agentInfo, askScripts, chooseScript, openPanel } from "./claude.js";
 import { citeDialog } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
 import { installTips } from "../../labapp/tips.js";   // (a button's callout, shared with prose: labapp's web/tips.js)
@@ -605,6 +606,7 @@ const app = {
     announce(`Placing ${paths.length} file${paths.length === 1 ? "" : "s"}…`);
     const results = await rpc("add_files", paths, !!embedOnly);
     this.placeResults(results, pagePoint, embedOnly ? "stored without a link" : "linked");
+    if (!embedOnly) askScripts(this, results).catch(() => {});
   },
   async placeUploads(files, pagePoint) {
     const results = [];
@@ -976,6 +978,7 @@ const app = {
           it.frame = [it.frame[0], it.frame[1], it.frame[2] * nw / ow, it.frame[3] * nh / oh];
         });
         doc.pages.forEach((p) => walk(p.items));
+        if (old.source) neu.source = old.source; else delete neu.source;   // (the script set meanwhile is kept)
         doc.assets[id] = neu;
       }
     });
@@ -2131,6 +2134,8 @@ const app = {
       drawnPair().pic && c("cropToDrawnShape", { label: "Crop to shape drawn over it" }),
       one?.type === "picture" && c("replacePicture", { label: "Replace picture…" }),
       asset?.variants[asset.primary]?.src && c("revealPicture"),
+      one?.type === "picture" && this.agent?.available && c("editWithClaude", { label: "Edit with Claude…" }),
+      one?.type === "picture" && c("setPictureScript", { label: asset?.source ? "Change script…" : "Set script…" }),
       one?.type === "picture" && hiddenOf(one).length > 0 && c("restorePlotText"),
       one && liftedFrom(one) && c("putBackText"),
       one?.geom === "custom" && { label: "Edit points", keys: "Enter", run: () => canvas.startPointEdit(one.id) },
@@ -3008,6 +3013,14 @@ app.commands = {
     const src = a?.variants[a.primary]?.src;
     if (src) await rpc("reveal", src); else announce("This picture is stored in the document only");
   }),
+  editWithClaude: cmd("Edit with Claude: Claude edits the script that makes the selected plot and runs it again", () => {
+    const it = store.selected()[0];
+    if (it?.type === "picture") openPanel(app, it.id); else announce("Select a placed plot first");
+  }, null, null, "Claude"),
+  setPictureScript: cmd("Set the script that makes the selected plot", () => {
+    const it = store.selected()[0];
+    if (it?.type === "picture") chooseScript(app, it.asset); else announce("Select a placed plot first");
+  }),
   unlinkPicture: cmd("Unlink picture", () => {
     const it = store.selected()[0];
     if (!it || it.type !== "picture") return;
@@ -3406,6 +3419,7 @@ async function start() {
   canvas.fit();
   if (params.get("select")) store.select(params.get("select").split(","));   // e.g. for screenshots
   setInterval(() => app.refreshLinks().catch(() => {}), 2000);
+  agentInfo().then((ai) => { app.agent = ai; });   // (Claude Code installed: Edit with Claude, claude.js)
   setInterval(() => app.keepNow(), KEEP_AT_LEAST);   // (changes going on without a pause)
   window.addEventListener("blur", () => app.keepNow());   // (to another app or window)
   window.addEventListener("beforeunload", (e) => { if (store.dirty && !app.info.native) { e.preventDefault(); e.returnValue = ""; } });

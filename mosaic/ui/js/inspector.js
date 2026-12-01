@@ -22,6 +22,7 @@ import { capPicture, dashPicture, fillPicture, headPicture, joinPicture, linePic
 import { ZOOM_SHAPES, zoomShape } from "./zoom.js";
 import { hiddenOf, liftedFrom } from "./liftedtext.js";
 import { cropToSize, drawnShapePicture, resetCrop } from "./crop.js";
+import { scriptBlock } from "./claude.js";
 import { STAR_LABELS, across, bracketStroke, followPValues, keepBar, labelRoom, pLabels, pStyle, plainOf, retext, setLabelKey, setPlainLabel,
   setQuickP, upgradeItems } from "./brackets.js";
 import {
@@ -808,6 +809,7 @@ export const inspector = {
     return section("Picture", [
       h("p", { class: "file-name", title: a.name }, a.name),
       status,
+      scriptBlock(this.app, it),
       h("p", { class: "hint" }, `Copies found: ${variants}. `
         + (a.variants.pdf ? "PDF export uses the PDF copy unchanged" : a.variants.svg ? "PDF export converts the SVG (no PDF copy)" : "")
         + (a.variants.svg ? "; SVG export uses the SVG copy unchanged." : a.variants.pdf ? "; SVG export converts the PDF (no SVG copy)." : ".")),

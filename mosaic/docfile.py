@@ -19,6 +19,7 @@ import zipfile
 from . import __version__
 from .assets import KIND_EXT, AssetCache, get_cache, resolve_link
 from .model import FORMAT_VERSION, used_assets, validate
+from .sources import add_relative
 
 DOC_NAME = "document.json"
 EXTENSION = ".mff"   # "mosaic figure file": what new documents (and Save As) are named
@@ -70,6 +71,7 @@ def prepared(doc: dict, path: str, prune: bool = True) -> dict:
                     var["src_rel"] = os.path.relpath(var["src"], doc_dir)
                 except ValueError:      # different drive on Windows
                     var.pop("src_rel", None)
+        add_relative(asset, doc_dir)   # (the script that makes it: sources.py)
     return doc
 
 

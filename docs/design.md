@@ -984,6 +984,19 @@ pre-export check says so.
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
   Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.
+- **The script that makes a plot, and Claude (2026-12-01, Grey Monroe):** an asset keeps
+  `source = {path, rel, by: "you" | "claude", set}` (`sources.py`); save adds `rel`, as for linked
+  files. Scripts are guessed by searching the plot's project (nearest folder with `.git`, an
+  `.Rproj`, `DESCRIPTION`…; else its folder and two above, never the home folder) for the file
+  name (score 3) or its stem in quotes (2), within 2 s and 4000 files. Claude runs as the
+  person's own Claude Code (`claude -p --output-format stream-json`, `app/claude.py`), not
+  through an API key in mosaic: no keys, billing or tool loop to own, and the feature hides
+  itself when Claude Code isn't installed. Edits are accepted (`acceptEdits`); commands are
+  limited to R, Python, Quarto, Julia and a few read-only ones unless `agent_any_command`.
+  Re-rendering needs nothing new: Claude saves the plot again and the linked-file look
+  (`refreshLinks`) takes it in. Claude reports the script on a last `MOSAIC-SCRIPT:` line; a
+  script the person set is never replaced. The panel is a floating `<section>`, not a
+  `<dialog>`, so the editor's "a dialog is open" checks don't block the figure while Claude works.
 - **Acceptance test for the first version:** rebuild a slide of one of Matthew's manuscript
   figure decks and match or beat the figure his own script makes from the same R files (from
   their PDFs, and from their SVGs), using PowerPoint's own export of the slide as the layout

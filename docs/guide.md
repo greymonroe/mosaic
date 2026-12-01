@@ -22,6 +22,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
 - [Rulers, guides, grid and snapping](#rulers-guides-grid-and-snapping)
 - [Checking and exporting](#checking-and-exporting)
 - [Saving, linked files and recovery](#saving-linked-files-and-recovery)
+- [The script that makes a plot, and Claude](#the-script-that-makes-a-plot-and-claude)
 - [History](#history)
 - [PowerPoint slides](#powerpoint-slides)
 - [Settings](#settings)
@@ -1448,6 +1449,45 @@ under one name. As with exporting, the window then closes and a note names the f
   it back as it was, and the file only changes when it's saved. Renaming the file keeps its
   versions. Versions and copies are kept in the `.mosaic` folder in your home folder, 2 GB at
   most all together (the oldest go first). With History on, History keeps checkpoints instead.
+
+## The script that makes a plot, and Claude
+
+Each placed plot can remember the **script that makes it** (an R, R Markdown, Quarto, Python,
+notebook, Julia, MATLAB, Stata or shell script). It's kept in the document with the picture, so
+you, your collaborators and Claude know what to edit.
+
+- **When you place linked plots**, mosaic looks in the plot's project (the nearest folder above it
+  with `.git`, an `.Rproj` and the like, never your whole home folder) for scripts that name the
+  plot's file, and asks **Which script made this plot?** The best match is already chosen.
+  Press **Keep**, choose another, or press **Skip**. Tick **Don't ask when placing pictures** to
+  stop asking (Settings ▸ Claude turns it back on).
+- **The Picture section** shows the script, with **Set by you** or **Found by Claude**:
+  **Open** opens it in its own app (RStudio, say), **Confirm** marks a script Claude found as
+  right, **Change…** and **Clear** change it. With no script set, **Choose…** picks one and
+  **Suggest** looks for scripts that name the plot's file. The right-click menu has
+  **Set script…** too. Moved with the document, the script is still found (its place from the
+  document is saved, as for linked files).
+
+**Edit with Claude.** With [Claude Code](https://claude.com/code) installed and signed in
+(it uses your own Claude account), select a plot and press **Edit with Claude…** in the
+Picture section (or right-click ▸ Edit with Claude…). A panel opens at the bottom right; the
+figure stays usable while Claude works. Say what should change ("make the axis text 7 pt",
+"use the viridis colours") and press **Send** (⌘Enter). Claude edits the script and runs it
+again, the plot's file is saved again, and the plot updates in the figure at the same place and
+scale. The panel lists what Claude did and ends with whether the plot changed. Type a
+follow-up to keep going in the same conversation; **Stop** stops Claude and anything it started.
+
+- Claude is told the plot's files, its script, its size in the figure and its scale, the page's
+  journal, and what **Check** found for it. In **Check before export**, a problem with a plot
+  has **Fix with Claude**, which opens the panel with that problem as the request.
+- **With no script set**, Claude finds it first and names it; it's kept with the picture as
+  **Found by Claude** until you confirm it. A script you set is never replaced. **Find with
+  Claude** only finds the script and changes nothing.
+- **What Claude may do:** read and edit files, and run R, Python, Quarto and Julia to remake the
+  plot. Anything else is refused and the panel says so; **Settings ▸ Claude ▸ Let Claude run any
+  command** allows it. Claude is asked to stop and say so before anything slow or anything that
+  deletes or overwrites other files. Settings ▸ Claude also chooses the model.
+- Claude's edits are ordinary file changes: use git (or History, for the figure) to go back.
 
 ## History
 

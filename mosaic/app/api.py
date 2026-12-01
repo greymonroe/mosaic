@@ -76,6 +76,10 @@ PREFS_DEFAULTS = {
     # History (figurehistory.py, Settings ▸ History): its settings, as the shared History has them
     # (None: never set, so History is off), and whether the one-time offer to turn it on was made
     "history": None, "history_offered": False,
+    # The script that makes a plot (sources.py): asked for when placing linked pictures; and
+    # Claude (app/claude.py): any command allowed, not just R, Python and Quarto, and its model
+    # ("": Claude Code's own choice)
+    "ask_source_script": True, "agent_any_command": False, "agent_model": "",
 }
 PREFS_VERSION = 2
 
@@ -156,6 +160,7 @@ class Api:
         self._page_over: str | None = None      # the window showing where a dragged page would go
         self._win_state: dict[str, dict] = {}
         self._jobs: dict[str, Progress] = {}     # long jobs under way, by the editor's name for each (progress.py)
+        self._agent_runs: dict = {}               # Claude at work on plots (app/claude.py), by run id
         self._caller = threading.local()
         self._next_win = 1
         self._new_window = None               # window.py's: opens a window (document, slides)
@@ -1374,6 +1379,111 @@ class Api:
                 out[aid] = "linked" if resolve_link(prim, doc_dir) else "missing"
         return out
 
+    # The script that makes a plot, and Claude (sources.py, app/claude.py) ------------------
+
+    def source_status(self, asset: dict, doc_path: str | None = None) -> dict:
+        """{"path": where the script is now (None: not found), "exists"}."""
+        from ..sources import resolve_source
+        doc_dir = os.path.dirname(doc_path) if doc_path else None
+        found = resolve_source(asset, doc_dir)
+        return {"path": found or (asset.get("source") or {}).get("path"), "exists": bool(found)}
+
+    def guess_scripts(self, assets: dict, doc_path: str | None = None) -> dict:
+        """Likely scripts for each asset: {asset id: [{"path", "score", "why"}]}."""
+        from ..sources import guess_scripts, plot_files
+        doc_dir = os.path.dirname(doc_path) if doc_path else None
+        return {aid: guess_scripts(plot_files(a, doc_dir), doc_dir) for aid, a in assets.items()}
+
+    def open_file(self, path: str) -> bool:
+        """A file opened in its own app (a script in RStudio, say)."""
+        from .._labapp import platform
+        return platform.open_path(path)
+
+    def selftest_agent(self, on: bool = True) -> dict:
+        """The editor self-test's stand-in for Claude Code (fake_claude.py), only while testing."""
+        if not isinstance(clipboard.backend(), clipboard.FakeClipboard):
+            raise PermissionError("only while testing")
+        if not on:
+            os.environ.pop("MOSAIC_CLAUDE", None)
+            return self.agent_info()
+        if self._scratch is None:
+            self._scratch = tempfile.mkdtemp(prefix="mosaic-selftest-files-")
+        fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_claude.py")
+        if os.name == "nt":
+            prog = os.path.join(self._scratch, "claude.bat")
+            body = f'@"{sys.executable}" "{fake}" %*\r\n'
+        else:
+            prog = os.path.join(self._scratch, "claude")
+            body = f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n'
+        with open(prog, "w") as fh:
+            fh.write(body)
+        os.chmod(prog, 0o755)
+        os.environ["MOSAIC_CLAUDE"] = prog
+        return self.agent_info()
+
+    def agent_info(self) -> dict:
+        from . import claude
+        program = claude.find_claude()
+        return {"available": bool(program), "program": program}
+
+    def _agent_context(self, doc: dict, page_index: int, item_id: str, doc_path: str | None) -> dict:
+        from ..model import iter_items
+        from ..sources import guess_scripts, plot_files, resolve_source
+        doc_dir = os.path.dirname(doc_path) if doc_path else None
+        page = doc["pages"][page_index]
+        item = next((it for it in iter_items(page.get("items", [])) if it.get("id") == item_id), None)
+        if not item or item.get("type") != "picture":
+            raise ValueError("Select a placed plot first")
+        asset = doc["assets"][item["asset"]]
+        files = plot_files(asset, doc_dir)
+        script = resolve_source(asset, doc_dir)
+        ctx = {"name": asset.get("name"), "files": files, "script": script,
+               "script_by": (asset.get("source") or {}).get("by") if script else None, "doc_dir": doc_dir}
+        if not script:
+            ctx["guesses"] = guess_scripts(files, doc_dir, 3) if files else []
+        mm = 25.4 / 72
+        sw, sh = asset["page_sizes"][item.get("page_index") or 0] if asset.get("page_sizes") else asset["size_pt"]
+        l, t, r, b = item.get("crop") or [0, 0, 0, 0]
+        ctx["size_mm"] = [sw * mm, sh * mm]
+        ctx["placed_mm"] = [item["frame"][2] * mm, item["frame"][3] * mm]
+        ctx["scale_pct"] = item["frame"][2] / max(sw * (1 - l - r), 1e-9) * 100
+        ctx["journal"] = (page.get("preset") or {}).get("journal")
+        try:
+            from ..export.preflight import preflight
+            found = preflight(doc, {"pages": [page_index]})["items"]
+            ctx["check"] = [f["message"] for f in found if f.get("item") == item_id and f.get("level") == "warning"]
+        except Exception:   # noqa: BLE001 (Claude goes without what Check says)
+            ctx["check"] = []
+        return ctx
+
+    def agent_start(self, doc: dict, page_index: int, item_id: str, request: str, doc_path: str | None = None,
+                    mode: str = "edit", session_id: str | None = None) -> dict:
+        """Start Claude on the selected plot (mode "edit": do what's asked; "find": only find
+        its script). A session_id continues that conversation. Returns {"run"}."""
+        from . import claude
+        ctx = self._agent_context(doc, page_index, item_id, doc_path)
+        prefs = self.prefs_get()
+        run = claude.start(ctx, request, mode=mode, session_id=session_id,
+                           any_command=bool(prefs.get("agent_any_command")), model=prefs.get("agent_model") or "")
+        self._agent_runs[run.id] = run
+        return {"run": run.id, "cwd": run.cwd}
+
+    def agent_poll(self, run: str, since: int = 0, wait: float = 2.0) -> dict | None:
+        """What Claude did after event `since`, waiting up to `wait` seconds for something new."""
+        r = self._agent_runs.get(run)
+        if not r:
+            return None
+        st = r.state(since, min(float(wait), 10.0))
+        if st["status"] != "running" and not st["events"]:
+            self._agent_runs.pop(run, None)   # (all of it seen)
+        return st
+
+    def agent_stop(self, run: str) -> bool:
+        r = self._agent_runs.get(run)
+        if r:
+            r.stop()
+        return bool(r)
+
     # Editor ----------------------------------------------------------------------------
 
     def resolve(self, assets: dict, items: list[dict], context: list[dict] | None = None,
@@ -1616,6 +1726,7 @@ class Api:
             "document": (f"mosaic or PowerPoint ({';'.join('*' + e for e in (*docfile.EXTENSIONS, *DECK_EXTENSIONS))})", "All files (*.*)"),
             "figures": ("Figures (*.pdf;*.svg;*.png;*.jpg;*.jpeg;*.tif;*.tiff)", "All files (*.*)"),
             "icc": ("ICC profiles (*.icc;*.icm)", "All files (*.*)"),
+            "scripts": ("Scripts (*.R;*.r;*.Rmd;*.qmd;*.py;*.ipynb;*.jl;*.m;*.do;*.sh)", "All files (*.*)"),
         }[kind]
         res = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=(kind == "figures"),
                                              file_types=types)

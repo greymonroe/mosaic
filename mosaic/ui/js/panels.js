@@ -15,6 +15,7 @@ import { contextMenu } from "./contextmenu.js";
 import { GLASS_LEVELS, glassLevel } from "./glass.js";
 import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
+import { openPanel } from "./claude.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
 import { zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
@@ -1798,6 +1799,13 @@ export const panels = {
               h("span", { class: "level" }, { warning: "⚠ Check", info: "ℹ Note", ok: "✓ OK" }[f.level] || f.level), " ", f.message);
             if (f.item) {
               li.append(" ", button("Select this object", () => { store.select([f.item]); }, "Select"));
+              if (f.level === "warning" && store.item(f.item)?.type === "picture" && this.app.agent?.available) {
+                li.append(" ", button("Ask Claude to fix this in the script that makes the plot", () => {
+                  checkDlg.close();
+                  store.select([f.item]);
+                  openPanel(this.app, f.item, { request: `Fix what mosaic's Check found: ${f.message}` });
+                }, "Fix with Claude"));
+              }
             }
             return li;
           })) : h("p", {}, "✓ Nothing to flag on this page."));
@@ -1866,6 +1874,13 @@ export const panels = {
           { min: 1, step: 1 }),
         h("p", { class: "hint" }, "The finer lines appear once you zoom in far enough to see them apart. "
           + "Things snap only to lines you can see.")),
+      h("fieldset", {}, h("legend", {}, "Claude"),
+        chk("ask_source_script", "When placing linked plots, ask which script made them"),
+        chk("agent_any_command", "Let Claude run any command (otherwise only R, Python, Quarto and Julia, to remake plots)"),
+        selectField("Claude's model", p.agent_model || "", [["", "Claude Code's own choice"], ["sonnet", "Sonnet"],
+          ["opus", "Opus"], ["haiku", "Haiku (fastest)"]], set("agent_model")),
+        h("p", { class: "hint" }, "Edit with Claude, in a picture's Picture section, uses Claude Code with your own Claude "
+          + "account: Claude edits the script that makes the plot and runs it again, and the plot updates in the figure.")),
       this.recoveryFieldset(),
       this.historyFieldset(),
       updates.settingsFieldset(),
